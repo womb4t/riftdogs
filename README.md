@@ -1,6 +1,6 @@
 # Riftdogs
 
-A living galaxy you trade in. An original space trading game for **Linux**, macOS and Windows. Version **0.20.1**.
+A living galaxy you trade in. An original space trading game for **Linux**, macOS and Windows. Version **0.20.2**.
 
 - **Online:** a shared galaxy and market, other skippers on your scanner, the Relay's news and payment codes. The official server saves your progress.
 - **Offline:** its own game, saved on this computer. It never counts towards your online game.
@@ -93,7 +93,7 @@ You start docked with 400 credits, a full 20,000-litre tank, a burst laser, two 
 | Kit | D autopilot; J jammer; K cloak; O collect ore |
 | Radio | R docking clearance; N hail; Ctrl+E distress; Ctrl+H Herbert; Ctrl+T report a name |
 | Beacons | Ctrl+S station; Ctrl+P planet; Ctrl+R asteroid; Ctrl+U sun |
-| Steering | Y (or Ctrl+G) approach guidance; Ctrl+F fine steering; X silences the alarm |
+| Steering | Y (or Ctrl+G) approach guidance; Ctrl+F fine steering; X silences the alarm; A turns it on or off |
 | Map (1) | Arrows select; / search; C enter X,Y; Tab free cursor; I profile; Enter locks course |
 | Travel | Hold H 3 s for hyperspace; T cruise (T again cancels) |
 | Cockpit | [ and ] turn the seven middle pages; \ jumps to the one lit red; Tab cycles ship targets |

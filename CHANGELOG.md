@@ -1,3 +1,9 @@
+# 0.20.2 — a calmer alarm
+
+- **Calmer alarm.** One soft chirp instead of a beep.
+- **Alarm switch.** Alarm ON/OFF sits under the ship in the cockpit; A flips it in flight.
+- Server: no change needed.
+
 # 0.20.1 — less reading
 
 - **Crates.** Cargo is counted in crates, not tonnes: a 32-crate hold, prices a crate. Same numbers as before.

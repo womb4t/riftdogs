@@ -39,7 +39,7 @@ import platforms
 import cockpit
 import secrets
 
-VERSION = '0.20.1'
+VERSION = '0.20.2'
 GAME_NAME = 'Riftdogs'   # the player-facing name; file, save and config names keep 'riftdogs' for now
 HOSTILITY_COOLDOWN_SECONDS = 30*60
 STATION_POLICE_CAPACITY = 6
@@ -316,6 +316,11 @@ SAVE = platforms.data_home() / 'riftdogs' / 'save.json'
 FEEDBACK_OUTBOX = SAVE.parent / 'feedback-outbox'
 # Settings that belong to this computer, not the pilot (so not in the save): next to connection.json.
 PREFS_FILE = startup.config_path().with_name('prefs.json')
+
+
+# The cockpit alarm: one simple, calm chirp (from Hz, to Hz, seconds), a soft steady note (Kenton, 2026-11-29).
+ALARM_CHIRP = [(1320,1320,.08)]
+ALARM_EVERY = 1.6   # seconds between chirps while the alarm sounds
 
 
 def load_prefs():
@@ -1204,7 +1209,8 @@ class Display:
         self.drawline(self.r, int(x1), int(y1), int(x2), int(y2))
 
     def beep(self, tones):
-        """Queue square-wave tones [(hz, seconds), ...]. Best effort: no sound device, no sound."""
+        """Queue tones: (hz, seconds) is a square wave (hz 0 is a rest); (from_hz, to_hz, seconds) a soft sine sweep,
+        a chirp, that fades in and out. Best effort: no sound device, no sound."""
         try:
             if not hasattr(self,'audio'):
                 self.audio = 0
@@ -1218,7 +1224,16 @@ class Display:
             if not self.audio: return
             import array
             samples = array.array('h')
-            for hz,seconds in tones:
+            for tone in tones:
+                if len(tone) == 3:   # a chirp: the pitch slides from one note to the other
+                    start,end,seconds = tone
+                    n,phase = max(1,int(22050*seconds)),0.
+                    for i in range(n):
+                        phase += 2*math.pi*(start+(end-start)*i/n)/22050
+                        fade = min(1,i/(n*.25),(n-i)/(n*.5))
+                        samples.append(int(2600*fade*math.sin(phase)))
+                    continue
+                hz,seconds = tone
                 period = max(2,int(22050/hz)) if hz else 0
                 samples.extend((3000 if period and (i%period) < period//2 else -3000 if period else 0) for i in range(int(22050*seconds)))
             data = samples.tobytes()
@@ -1806,8 +1821,8 @@ class Game:
         self.alarm = threat if threat and threat not in (self.alarm_silenced or ()) else None
         self.alarm_beep = max(0,getattr(self,'alarm_beep',0)-dt)
         if self.alarm and self.alarm_beep <= 0:
-            self.alarm_beep = 1.2
-            if self.alarm_sound and self.d and hasattr(self.d,'beep'): self.d.beep([(880,.12),(0,.05),(660,.12)])
+            self.alarm_beep = ALARM_EVERY
+            if self.alarm_sound and self.d and hasattr(self.d,'beep'): self.d.beep(ALARM_CHIRP)
 
     def toggle_alarm_sound(self):
         self.alarm_sound = not self.alarm_sound
@@ -5395,6 +5410,7 @@ class Game:
             return self.key(legacy) if legacy is not None else None
         if ord('0') <= k <= ord('9'): return self.open_screen(k-ord('0'))
         if k == ord('x') and self.mode in ('flight','cruise'): return self.silence_alarm()
+        if k == ord('a') and self.mode in ('flight','cruise'): return self.toggle_alarm_sound()   # the cockpit's alarm switch
         letters = {**RETIRED, **SCREEN_LETTERS.get(self.mode, {})}
         legacy = letters.get(k, k)
         if legacy is not None: return self.key(legacy)
@@ -8461,6 +8477,8 @@ class Game:
         if self.mode == 'flight':
             # The flight controls toggle sits under the ship's outline; RNG on the radar's heading.
             x,y,w,h = cockpit.SHIP_ICON
+            # The alarm switch (Kenton, 2026-11-29): lit while the alarm can sound; the same setting as 4 Menu's.
+            self.cockpit_button(x+8,y+106,w-16,'Alarm ON  A' if self.alarm_sound else 'Alarm OFF  A',self.toggle_alarm_sound,self.alarm_sound)
             self.cockpit_button(x+8,y+140,w-16,'Controls',lambda:setattr(self,'mouse_controls',not self.mouse_controls),self.mouse_controls)
             if 'lrscan' in self.p.equipment:
                 x,y,w,h = cockpit.RADAR
@@ -8545,7 +8563,7 @@ class Game:
                 ('Scanner targets','CLICK / TAB','Select a ship; pink markers track it. Edge arrows: off-screen contacts.'),
                 ('Approach guidance','Y OR CTRL+G','Centres you on a local target ahead. You set speed and roll. Arrows cancel.')]),
             ('Combat',[
-                ('Laser fire','HOLD SPACE','Fires this view\'s laser. X silences the alarm.'),
+                ('Laser fire','HOLD SPACE','Fires this view\'s laser. X silences the alarm; A turns it on or off.'),
                 ('Choose a laser','V','Cycles through the lasers you own.'),
                 ('Missiles','M','Fires an AGM at the hostile.'),
                 ('Proximity mines','L','Lays a mine astern. Arms in 1.5 s; the blast can hit you.'),
@@ -9096,12 +9114,12 @@ class Game:
         d = self.d
         x0,y0,w,h = cockpit.SHIP_ICON
         self.panel_box(cockpit.SHIP_ICON)
-        cx,cy = x0+w//2,y0+68
-        for (ax,ay),(bx,by) in ships.top_view('kestrel',w-40,120):
+        cx,cy = x0+w//2,y0+53   # above the alarm switch and the Controls button
+        for (ax,ay),(bx,by) in ships.top_view('kestrel',w-40,90):
             d.line(round(cx+ax),round(cy+ay),round(cx+bx),round(cy+by),GREEN)
         # Corner brackets round the outline.
         for x,dx in ((x0+10,1),(x0+w-10,-1)):
-            for y,dy in ((y0+8,1),(y0+130,-1)):
+            for y,dy in ((y0+6,1),(y0+100,-1)):
                 d.line(x,y,x+12*dx,y,PANEL_EDGE)
                 d.line(x,y,x,y+12*dy,PANEL_EDGE)
 
