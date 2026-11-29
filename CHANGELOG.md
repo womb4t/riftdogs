@@ -1,3 +1,11 @@
+# 0.20.3 — fixes from your reports
+
+- **Shoot mines.** A laser sets a mine off; the blast hits anything within 190 m, you included.
+- **The cockpit ship shows the station's direction.** The station is the gold mark on top; flying away turns the ship round.
+- **Writing a report doesn't stop your ship.** Flight goes on behind Ctrl+0.
+- **The intro says what the VMS is:** Vessel Management System, key 2.
+- Server: no change needed.
+
 # 0.20.2 — a calmer alarm
 
 - **Calmer alarm.** One soft chirp instead of a beep.

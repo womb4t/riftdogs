@@ -39,7 +39,7 @@ import platforms
 import cockpit
 import secrets
 
-VERSION = '0.20.2'
+VERSION = '0.20.3'
 GAME_NAME = 'Riftdogs'   # the player-facing name; file, save and config names keep 'riftdogs' for now
 HOSTILITY_COOLDOWN_SECONDS = 30*60
 STATION_POLICE_CAPACITY = 6
@@ -320,7 +320,10 @@ PREFS_FILE = startup.config_path().with_name('prefs.json')
 
 # The cockpit alarm: one simple, calm chirp (from Hz, to Hz, seconds), a soft steady note (Kenton, 2026-11-29).
 ALARM_CHIRP = [(1320,1320,.08)]
-ALARM_EVERY = 1.6   # seconds between chirps while the alarm sounds
+ALARM_EVERY = 1.6
+FEEDBACK_KEEPS_FLYING = ('flight','cruise','hyperspace','departure')   # screens that keep moving behind Ctrl+0
+ICON_SHIP = 76     # the cockpit ship icon's size: it fits its box at any turn
+MINE_BLAST = 190   # metres a mine's blast reaches, whether it goes off by itself or a laser sets it off   # seconds between chirps while the alarm sounds
 
 
 def load_prefs():
@@ -1872,7 +1875,12 @@ class Game:
             if self.enemy_shot['remaining'] <= 0: self.enemy_shot = None
         self.refresh_station_hostility()
         self.update_prison()
-        self._update_simulation(dt)
+        if self.mode == 'feedback' and self.feedback_return in FEEDBACK_KEEPS_FLYING:
+            # The galaxy is shared: writing a report doesn't stop your ship. What happens meanwhile is where Ctrl+0 goes back to.
+            self.mode = self.feedback_return
+            try: self._update_simulation(dt)
+            finally: self.feedback_return,self.mode = self.mode,'feedback'
+        else: self._update_simulation(dt)
         self.update_check_flight(dt)
         self.update_alarm(dt)
         self.update_shared_presence()
@@ -4797,6 +4805,7 @@ class Game:
             'Online, some ships are real pilots.']),
         ('YOU ARE NOT ALONE',[
             'Herbert, an old hauler, will show you the ropes.',
+            'Key 2 opens the VMS (Vessel Management System), your ship\'s computer.',
             'Alpha test. Bugs or ideas: Ctrl+0, anywhere.'])]
 
     def intro_online(self):
@@ -6880,11 +6889,16 @@ class Game:
             player_range = math.sqrt(sum(v*v for v in mine[:3]))
             enemy_range = math.dist(mine[:3],self.enemy[:3]) if self.enemy else float('inf')
             if (mine[5] == 'player' and enemy_range < 110) or (mine[5] != 'player' and player_range < 110):
-                if player_range < 190: self.damage(75)
-                if self.enemy and enemy_range < 190: self.destroy_enemy()
-                self.mine_objects.remove(mine)
-                self.flash = .3
+                self.detonate_mine(mine)
                 self.message = 'Mine detonated!'
+
+    def detonate_mine(self, mine):
+        """A mine goes off: it damages you, and destroys the pirate, within MINE_BLAST."""
+        if mine in self.mine_objects: self.mine_objects.remove(mine)
+        self.explode(mine,1.4)
+        self.flash = .3
+        if math.sqrt(sum(v*v for v in mine[:3])) < MINE_BLAST: self.damage(75)
+        if self.enemy and math.dist(mine[:3],self.enemy[:3]) < MINE_BLAST: self.destroy_enemy()
 
     def draw_map(self):
         d,p = self.d,self.p
@@ -7770,6 +7784,7 @@ class Game:
         if not self.p.deep_space: candidates.append(('station',self.station))
         candidates += [('player',p['object']) for p in self.other_players.values()]
         candidates += [('asteroid',rock) for rock in self.asteroids]
+        candidates += [('mine',mine) for mine in self.mine_objects]
         hits = [(depth,kind,obj) for kind,obj in candidates if (depth := self.laser_hit_depth(obj,kind)) is not None]
         if not hits: return
         _,kind,obj = min(hits,key=lambda hit:hit[0])
@@ -7797,6 +7812,9 @@ class Game:
             self.station_struck()
         elif kind == 'asteroid':
             self.cut_rock(obj,weapon)
+        elif kind == 'mine':
+            self.detonate_mine(obj)
+            self.message = 'Mine shot: it blew up.'
 
     def trade_quote(self, good, buy):
         """The price you pay or get right now. Pressing B (or S) again and again on the same cargo keeps one
@@ -8183,6 +8201,8 @@ class Game:
         angle = self.roll if self.rear_view else -self.roll
         if kind in ('ship','disabled','player','trader'):
             vertices = [(-65,10),(-20,-15),(0,-5),(20,-15),(65,10),(0,28)]
+        elif kind == 'mine':
+            vertices = [(math.cos(i*math.pi/4)*24,math.sin(i*math.pi/4)*24) for i in range(8)]
         else:
             vertices = [(math.cos(i*2*math.pi/7)*42*(.85+.15*(i%3)),math.sin(i*2*math.pi/7)*42) for i in range(7)]
         # Test the central laser ray against the ship's (or rock's) flat hit outline.
@@ -9115,13 +9135,27 @@ class Game:
         x0,y0,w,h = cockpit.SHIP_ICON
         self.panel_box(cockpit.SHIP_ICON)
         cx,cy = x0+w//2,y0+53   # above the alarm switch and the Controls button
-        for (ax,ay),(bx,by) in ships.top_view('kestrel',w-40,90):
-            d.line(round(cx+ax),round(cy+ay),round(cx+bx),round(cy+by),GREEN)
+        # Seen from above with the station at the top: nose up when you face it, nose down when flying away.
+        turn = self.station_turn()
+        c,s = math.cos(turn),math.sin(turn)
+        def at(px,py): return round(cx+px*c-py*s),round(cy+px*s+py*c)
+        for a,b in ships.top_view('kestrel',ICON_SHIP,ICON_SHIP):
+            d.line(*at(*a),*at(*b),GREEN)
+        if self.mode == 'flight' and not self.p.deep_space:
+            d.polygon([(cx,y0+4),(cx+5,y0+9),(cx,y0+14),(cx-5,y0+9)],GOLD)   # the station
         # Corner brackets round the outline.
         for x,dx in ((x0+10,1),(x0+w-10,-1)):
             for y,dy in ((y0+6,1),(y0+100,-1)):
                 d.line(x,y,x+12*dx,y,PANEL_EDGE)
                 d.line(x,y,x,y+12*dy,PANEL_EDGE)
+
+    def station_turn(self):
+        """How far round (radians, clockwise on screen) the cockpit ship icon turns so the station is at its top:
+        0 facing the station, pi flying straight away. 0 when there is no station in flight."""
+        if self.mode != 'flight' or self.p.deep_space or not getattr(self,'station',None): return 0.
+        x,y,z = self.station[:3]
+        x = x*math.cos(self.roll)+y*math.sin(self.roll)   # as the pilot sees it, rolled with the ship
+        return -math.atan2(x,z)
 
     def gauge_values(self):
         """The gauges: (label, fraction full, colour) for speed, fuel, heat, shields and the weapon's readiness."""
