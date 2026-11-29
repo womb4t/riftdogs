@@ -4,7 +4,7 @@
 # Everything the game needs (a private Python, SDL2 and SDL2_ttf) goes inside ~/Applications/Riftdogs.app.
 set -euo pipefail
 if [[ "$(uname)" != Darwin ]]; then
-  echo 'This installer is for macOS. On Omarchy, run install.sh instead.' >&2
+  echo 'This installer is for macOS. On Linux, use install-linux.sh instead.' >&2
   exit 1
 fi
 

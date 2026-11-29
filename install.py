@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Install Riftdogs into the current user's XDG data directory."""
+"""Install Riftdogs into the current user's data directory (XDG, or %LOCALAPPDATA% on Windows)."""
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import platforms
 
 
 def install_mac_app(target):
@@ -60,7 +61,7 @@ def install_mac_app(target):
 
 # Everything the installed game runs from. test_deploy checks every module the game imports is listed here.
 GAME_FILES = ('riftdogs.py', 'startup.py', 'presence.py', 'market.py', 'economy.py', 'council.py', 'licence.py', 'qr.py', 'tally.py',
-              'save_sync.py', 'seal.py', 'update.py', 'payments.py', 'comms.py', 'names.py', 'checkin.py', 'examiner.py', 'morrow.py', 'ships.py', 'herbert.py', 'herbert_view.py', 'stations.py', 'cockpit.py', 'LICENSE', 'README.md', 'PRIVACY.md', 'TERMS.md')
+              'save_sync.py', 'seal.py', 'update.py', 'payments.py', 'comms.py', 'names.py', 'checkin.py', 'examiner.py', 'morrow.py', 'ships.py', 'herbert.py', 'herbert_view.py', 'stations.py', 'cockpit.py', 'platforms.py', 'sshsig.py', 'LICENSE', 'README.md', 'PRIVACY.md', 'TERMS.md')
 
 
 def recorded_source(source):
@@ -68,9 +69,9 @@ def recorded_source(source):
     return 'release' if os.environ.get('RIFTDOGS_FROM_RELEASE') == '1' else str(source)
 
 
-def install():
+def install(system=None):
     source = Path(__file__).resolve().parent
-    data = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share').expanduser().resolve()
+    data = platforms.data_home(system).expanduser().resolve()
     target = data / 'riftdogs'
     target.mkdir(parents=True, exist_ok=True)
     for name in GAME_FILES:
@@ -82,7 +83,7 @@ def install():
     splash = source/'assets/riftdogs-splash.bmp.gz'
     if splash.resolve() != (assets/splash.name).resolve():
         shutil.copy2(splash,assets/splash.name)
-    for portrait in sorted(p for who in ('herbert','varga') for p in (source/'assets').glob(f'{who}-*.bmp.gz')):
+    for portrait in sorted(p for who in ('herbert','varga','ada') for p in (source/'assets').glob(f'{who}-*.bmp.gz')):
         if portrait.resolve() != (assets/portrait.name).resolve():
             shutil.copy2(portrait,assets/portrait.name)
     icon = source/'assets/riftdogs-icon.png'
@@ -90,8 +91,16 @@ def install():
         shutil.copy2(icon,assets/icon.name)
     from riftdogs import VERSION
     (target/'install-info.json').write_text(json.dumps(dict(source=recorded_source(source),version=VERSION)),encoding='utf-8')
-    if sys.platform == 'darwin':
+    if platforms.current(system) == 'darwin':
         install_mac_app(target)
+        return
+    if platforms.current(system) == 'win32':
+        # install-windows.ps1 makes the Start menu shortcut, with this icon, after this runs.
+        ico = source/'assets/riftdogs.ico'
+        if ico.resolve() != (assets/ico.name).resolve():
+            shutil.copy2(ico,assets/ico.name)
+        print('Installed! Open Riftdogs from the Start menu.')
+        print('Your saved game is preserved when reinstalling. When a new release is out, the start screen offers to install it.')
         return
     apps = data / 'applications'
     apps.mkdir(parents=True, exist_ok=True)
@@ -107,7 +116,7 @@ def install():
     refresh = shutil.which('update-desktop-database')
     if refresh:
         subprocess.run([refresh, str(apps)], check=False)
-    print('Installed! Open the Omarchy app launcher and search for Riftdogs.')
+    print('Installed! Open your app launcher or menu and search for Riftdogs.')
     print(f'Or run: python3 "{target / "riftdogs.py"}"')
     print('Your saved game is preserved when reinstalling.')
     print(f'For future updates: python3 "{target / "update.py"}"')

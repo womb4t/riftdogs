@@ -39,11 +39,16 @@ def _write(path, data):
 def default_state():
     return dict(email=None, news=False, install=None, registered=False, place=None, admitted=False,
                 joined_elsewhere=False, claim=None, must_update=None, recommended=None, since=0,
-                notices=[], register_error=None)
+                notices=[], register_error=None, number=None)
 
 
 def _text(value, limit=200):
     return value if type(value) is str and value and len(value) <= limit else None
+
+
+def _number(value):
+    """The pilot number the server gave this email (RD-1234), or None for anything else."""
+    return value if type(value) is str and re.fullmatch(r'RD-\d{4}', value) else None
 
 
 def load_state(folder=None):
@@ -57,6 +62,7 @@ def load_state(folder=None):
         if type(saved.get(key)) is bool: state[key] = saved[key]
     if type(saved.get('place')) is int and not isinstance(saved['place'], bool): state['place'] = saved['place']
     if type(saved.get('since')) is int and not isinstance(saved['since'], bool): state['since'] = saved['since']
+    state['number'] = _number(saved.get('number'))
     notices = [_notice(n) for n in saved.get('notices', [])] if type(saved.get('notices')) is list else []
     state['notices'] = [n for n in notices if n][-MAX_NOTICES:]
     return state
@@ -249,6 +255,7 @@ class CheckinClient:
             write_key(data['key'], self.folder)
             with self.lock:
                 self.state.update(install=data['install'], registered=True, register_error=None)
+                self.state['number'] = _number(data.get('number')) or self.state['number']   # an older server sends none
                 save_state(self.state, self.folder)
             return True
         if status == 404:
@@ -330,6 +337,7 @@ class CheckinClient:
                 if key in data: s[key] = data[key] is True
             for key in ('must_update', 'recommended'):
                 if key in data: s[key] = _text(data[key], 500)
+            if _number(data.get('number')): s['number'] = data['number']   # an older server sends none: keep the one held
             if _text(data.get('claim'), 500): s['claim'] = data['claim']   # the server sends a fresh one each check-in
             if not s['admitted'] or s['joined_elsewhere'] or data.get('joined') is True: s['claim'] = None   # a held claim goes only when it is no use
             have = {n['id'] for n in s['notices']}

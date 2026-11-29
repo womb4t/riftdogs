@@ -2,9 +2,9 @@
 
 A living galaxy you trade in.
 
-An original space trading game in Python for **Omarchy**. Trade, mine, fight robot pirates, smuggle contraband and navigate a small wireframe universe. Current version: **0.19.1**.
+An original space trading game in Python for **Linux** (Omarchy, Ubuntu, Debian, Fedora, Arch, openSUSE and others), macOS and Windows. Trade, mine, fight robot pirates, smuggle contraband and navigate a small wireframe universe. Current version: **0.20.0**.
 
-Play offline, or play online in a shared living galaxy: other skippers' ships on your scanner, a shared market, the Relay's news ticker and payment codes. Online play uses the official Riftdogs server, which saves your progress. Offline play needs no account; every copy of the game checks in with its email and install ID (see [PRIVACY.md](PRIVACY.md)). Shared combat is a future project. The phased development plan is in [ROADMAP.md](ROADMAP.md).
+Play online in a shared living galaxy: other skippers' ships on your scanner, a shared market, the Relay's news ticker and payment codes. Online play uses the official Riftdogs server, which saves your progress. Offline play (**Play now**) needs no account and is its own game, saved on this computer, that never counts towards your online game; every copy of the game checks in with its email and install ID (see [PRIVACY.md](PRIVACY.md)). Shared combat is a future project. The phased development plan is in [ROADMAP.md](ROADMAP.md).
 
 The game's trade rules come from the **Sovereign Trade Assembly (STA)**, the galaxy's parliament; its Galactic Council runs the economy within them.
 
@@ -18,11 +18,34 @@ cd riftdogs
 bash install.sh
 ```
 
-Open your application launcher and search for **Riftdogs**. The splash screen offers **Online play**, **Offline play**, and **Connection settings**.
+Open your application launcher and search for **Riftdogs**. The splash screen has one **Play now** button and **Connection settings**. Play now plays online when online play is available and you've been let in (the first time, it asks you to pick your galaxy name). Otherwise it plays offline: a separate game saved on this computer, which never counts towards your online game.
 
 The installer uses `omarchy pkg add` only for missing dependencies: Python, SDL2 compatibility libraries, SDL2_ttf and a font. A dependency installation may ask for your password in the terminal. The game installs for your user without sudo. No pip packages are required.
 
 The native window supports Hyprland tiling, resizing and 3 fullscreen. No compositor configuration changes are needed.
+
+The one-line Linux install below works on Omarchy too.
+
+## Install on Linux
+
+Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch, Manjaro, EndeavourOS, openSUSE and their relatives. Open a terminal (Ctrl+Alt+T on most desktops) and paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/womb4t/riftdogs/main/install-linux.sh | bash
+```
+
+The installer downloads the latest release and installs it for your user under `~/.local/share/riftdogs/`, with **Riftdogs** in your app menu. The game uses your distribution's Python 3, SDL2, SDL2_ttf and a monospace font (DejaVu Sans Mono). When one is missing, the installer adds them with your package tool (apt, dnf, pacman or zypper), which may ask for your password; that is the only step that uses sudo. Run it as yourself, not as root. Running it again repairs or updates the install; saves and settings are kept.
+
+| Distribution | Packages it installs when missing |
+|---|---|
+| Debian, Ubuntu, Mint, Pop!_OS | `python3 libsdl2-2.0-0 libsdl2-ttf-2.0-0 fonts-dejavu-core` |
+| Fedora | `python3 SDL2 SDL2_ttf dejavu-sans-mono-fonts` |
+| Arch, Manjaro, EndeavourOS | `python sdl2 sdl2_ttf ttf-dejavu` (`sdl2-compat` if you have it) |
+| openSUSE | `python3 libSDL2-2_0-0 libSDL2_ttf-2_0-0 dejavu-fonts` |
+
+On any other distribution, the installer lists what the game needs and changes nothing: install Python 3.9 or later, SDL2, SDL2_ttf and DejaVu Sans Mono (or another monospace font) yourself, then run it again. The Steam Deck's system is read-only, so it isn't supported yet; a Flatpak is the plan.
+
+To uninstall, delete `~/.local/share/riftdogs` (this also deletes your offline save, `save.json`: copy it somewhere first to keep it) and `~/.local/share/applications/riftdogs.desktop`. Delete `~/.config/riftdogs` too to remove your settings and login.
 
 ## Install on macOS
 
@@ -34,12 +57,24 @@ curl -fsSL https://raw.githubusercontent.com/womb4t/riftdogs/main/install-mac.sh
 
 The installer downloads the latest release, a private Python and the official SDL2/SDL2_ttf frameworks (all checksum-pinned except the release itself), and puts them inside `~/Applications/Riftdogs.app`, which opens from Launchpad or Spotlight with its own Dock icon. It works on Intel and Apple Silicon Macs and needs no password. Running it again repairs or updates the app; saves are kept.
 
+## Install on Windows
+
+Windows 10 or 11, 64-bit. Nothing else to install first, and no administrator rights. Open PowerShell (Start, type `PowerShell`, press Enter) and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/womb4t/riftdogs/main/install-windows.ps1 | iex
+```
+
+The installer downloads the latest release, a private Python and the official SDL2/SDL2_ttf DLLs (all checksum-pinned except the release itself) into `%LOCALAPPDATA%\riftdogs\`, and adds **Riftdogs** to the Start menu. Running it again repairs or updates the install; saves and settings are kept. Settings and your login live in `%APPDATA%\riftdogs\`.
+
+To uninstall, delete the `%LOCALAPPDATA%\riftdogs` folder (this also deletes your offline save, `save.json`: copy it somewhere first to keep it) and the Start menu shortcut, `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Riftdogs.lnk`. Delete `%APPDATA%\riftdogs` too to remove your settings and login.
+
 ## Update
 
 **Updates are signed.** Since 0.10 the game only installs releases signed with the Riftdogs release key, and refuses anything else with "This update isn't signed by Riftdogs." Nothing is installed unless the check passes.
 
 
-**The game asks before updating, and waits for your answer.** When the installed game starts and a newer release is out, it shows `UPDATE vX.Y.Z IS READY. Install it before you play?` with two buttons, and nothing else on the start screen works until you choose. Update now (Enter or U, or click) installs it and restarts into the new version; Not now (N or Esc, or click) plays the current version and the game asks again next launch. `--offline` launches show the same question before the game opens. Linux and macOS behave the same. Saves are preserved. If an update cannot be installed, the start screen says so, the current version stays playable and the details are written to `update.log` beside your save.
+**The game asks before updating, and waits for your answer.** When the installed game starts and a newer release is out, it shows `UPDATE vX.Y.Z IS READY. Install it before you play?` with two buttons, and nothing else on the start screen works until you choose. Update now (Enter or U, or click) installs it and restarts into the new version; Not now (N or Esc, or click) plays the current version and the game asks again next launch. `--offline` launches show the same question before the game opens. Linux, macOS and Windows behave the same. Saves are preserved. If an update cannot be installed, the start screen says so, the current version stays playable and the details are written to `update.log` beside your save.
 
 **Upgrading from the first version:** it predates update notices. From your existing checkout, run this once:
 
@@ -200,13 +235,13 @@ Online and docked, press **3** (Money) then **R** to pay another pilot. **Create
 
 ## Your account and your data
 
-Connection settings (from the start screen) has **Remove my email** and **Delete my account** (you type your pilot number to confirm). Invite codes are single-use and expire after 7 days. Offline saves are sealed: a save file edited by hand can't be imported into the online game. If your game is older than the server allows, it says so and tells you to update.
+Connection settings (from the start screen) has **Remove my email** and **Delete my account** (you type your pilot number to confirm). Invite codes are single-use and expire after 7 days. Online progress is saved on the server. Offline play is its own game, saved on this computer, and never counts towards your online game, and nothing from it is ever imported online. The game must go online once to get your pilot number. If your game is older than the server allows, it says so and tells you to update.
 
 ## Saves and files
 
-Game files install under `${XDG_DATA_HOME:-~/.local/share}/riftdogs/`. The launcher is in the same data directory under `applications/riftdogs.desktop`.
+Game files install under `${XDG_DATA_HOME:-~/.local/share}/riftdogs/` (on Windows, `%LOCALAPPDATA%\riftdogs\`). The launcher is in the same data directory under `applications/riftdogs.desktop`.
 
-The save is `riftdogs/save.json`. Per-skipper repair cooldowns are stored alongside it as `engineering-<commander-id>.json`; back these up with the save. Live flight and station transactions save automatically, including clean exits and destruction. Original saves are migrated, preserving cash, cargo, equipment and location. The `_session` section records the current simulation for restart/catch-up. N on the death screen explicitly starts a new pilot and replaces all assets. Back up `save.json` before experimenting with it.
+Your progress is saved on the server; the game keeps its copy of your online pilot in `riftdogs/servers/<server>/save.json`. The offline game is `riftdogs/save.json`; it never goes to a server. Per-skipper repair cooldowns are stored alongside a save as `engineering-<commander-id>.json`; back these up with the save. Live flight and station transactions save automatically, including clean exits and destruction. Original saves are migrated, preserving cash, cargo, equipment and location. The `_session` section records the current simulation for restart/catch-up. N on the death screen explicitly starts a new pilot and replaces all assets. Back up `save.json` before experimenting with it.
 
 Remove installed code and launcher while keeping your save:
 
@@ -350,8 +385,9 @@ The ECS collects fuel at 150-500m from the sun, speed 10-60. Shields slow heatin
 above 70% heat radiation drains them, and hull damage follows shield failure.
 90% is the thermal danger limit. Shields do not recharge inside the solar zone;
 move beyond 600m to cool down and recharge.
-For offline testing only, close the game then run riftdogs.py
---grant-test-credits 100000. It backs up the save and adds credits without
+For testing only, close the game then run riftdogs.py
+--grant-test-credits 100000. It changes the offline game's save
+(which never counts online). It backs up the save and adds credits without
 altering fines, Crymto or ship position. Multiplayer grants will require server admin authority.
 
 MONEY AND NOTES: 3 opens Money for bank/storage, Crymto exchange, fine payments
@@ -412,8 +448,8 @@ Escape always saves and closes the game immediately, from every screen, includin
 
 ## One launcher, online or offline
 
-The opening screen uses the supplied Riftdogs splash artwork, fitted without cropping. Click Online play or Offline play, or use arrows and Enter. Online means progress saved on the Riftdogs server; shared flight and combat remain future work. Offline and server-account saves remain separate. Escape closes the opening screen without changing either save.
+The opening screen uses the supplied Riftdogs splash artwork, fitted without cropping. Click Play now, or use arrows and Enter. Play now plays online, with progress saved on the Riftdogs server, when you've been let in and the server can be reached; shared flight and combat remain future work. Otherwise Play now opens a notice, **Online play not available**: play will be offline, and game progress will not count towards the online game. It says why (you're offline, you haven't been given access yet, or this version is too old) and offers **Play offline** and **Back**: offline play carries on your offline game (`riftdogs/save.json`), which is kept on this computer and never counts online. The first time, it starts from your last online pilot's copy on this computer if there is one, otherwise a fresh pilot. `OFFLINE GAME` shows while you play. Escape closes the opening screen without changing either save.
 
-Connection settings let you edit the server address, private token **file path**, trusted-LAN HTTP permission and first-account import option. Tab switches fields; Ctrl+V pastes; Enter saves. Settings live in `~/.config/riftdogs/connection.json` (or XDG_CONFIG_HOME). The token itself remains in its private file. A failed connection leaves the chooser available so you can retry or play offline. `--offline` skips the chooser for direct offline launch; server CLI flags still prefill an online connection.
+Connection settings let you edit the server address, private token **file path**, and trusted-LAN HTTP permission. Tab switches fields; Ctrl+V pastes; Enter saves. Settings live in `~/.config/riftdogs/connection.json` (or XDG_CONFIG_HOME). The token itself remains in its private file. A connection that can't reach the server opens the same notice, so you can go back and retry or play your offline game. `--offline` opens the notice directly for offline play; server CLI flags still prefill an online connection.
 
 The installer includes the artwork as a compressed BMP so no new runtime image libraries are needed.

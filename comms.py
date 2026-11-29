@@ -5,6 +5,7 @@ the account, are never reused (a deleted account's number stays in `ships` under
 blocking is silent: a blocked sender is never told.
 """
 import json
+import logging
 import random
 import re
 import unicodedata
@@ -13,6 +14,7 @@ PRIORITIES = ('distress', 'urgency', 'safety', 'routine')
 MAX_TEXT = 280
 KEEP_DAYS = 30
 NUMBER_RE = re.compile(r'RD-\d{4}')
+NUMBERS_LOW = 1000      # warn when fewer pilot numbers than this are free
 CH16 = 'ch16'
 INBOX_LIMIT = 50        # most rows one inbox call returns (the cursor pages the rest)
 INBOX_BYTES = 100_000   # and at most about this much JSON, as the server encodes it (the game refuses a reply over 300 kB)
@@ -45,18 +47,20 @@ def schema(db):
         CREATE INDEX IF NOT EXISTS messages_recipient ON messages(recipient, id);
         CREATE INDEX IF NOT EXISTS messages_system ON messages(system, id);
         CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY, reporter INTEGER, message INTEGER, at REAL);
-        CREATE TABLE IF NOT EXISTS comm_keys (player INTEGER PRIMARY KEY, granted REAL);''')
+        CREATE TABLE IF NOT EXISTS comm_keys (player INTEGER PRIMARY KEY, granted REAL);
+        CREATE TABLE IF NOT EXISTS install_numbers (email TEXT PRIMARY KEY, number TEXT UNIQUE NOT NULL, issued REAL NOT NULL);''')
 
 
 # ---- ship numbers
 
 def issue_number(db):
     """A free ship number, picked at random, without reserving it: never one in `ships` (a deleted pilot's number
-    stays there), and never one an older account uses as its login."""
-    taken = {r[0] for r in db.execute('SELECT number FROM ships')}
+    stays there), never one held for an install's email (`install_numbers`), and never one an older account uses as its login."""
+    taken = {r[0] for r in db.execute('SELECT number FROM ships UNION SELECT number FROM install_numbers')}
     taken |= {r[0] for r in db.execute("SELECT upper(name) FROM players WHERE upper(name) LIKE 'RD-%'")}
     free = [f'RD-{n}' for n in range(1000, 10000) if f'RD-{n}' not in taken]
     if not free: raise RuntimeError('No ship numbers left.')
+    if len(free) < NUMBERS_LOW: logging.getLogger('riftdogs').warning('Only %d pilot numbers are left to issue.', len(free))
     return random.choice(free)
 
 
@@ -67,6 +71,41 @@ def number_for(db, player):
     number = issue_number(db)
     db.execute('INSERT INTO ships(player, number) VALUES (?,?)', (player, number))
     return number
+
+
+def install_number(db, email, now, login=None):
+    """The pilot number a copy of the game is told. A copy linked to an account (`login`, set only from a verified
+    login token) shows that account's own number, and nothing is held for it. A typed email proves nothing, so an
+    unlinked copy whose email an account has gets None: never that account's number, nor a second one. Otherwise the
+    number held for this (lower-cased) email, issued the first time a copy registers with it, so one person on two
+    computers has one number; a held number a deleted pilot had is retired (`ships` keeps it) and a fresh one is held.
+    Reserving makes no account. None when no numbers are left."""
+    try:
+        player = db.execute('SELECT id FROM players WHERE name=?', (login,)).fetchone() if login else None
+        if player: return number_for(db, player[0])
+        if db.execute('SELECT 1 FROM players WHERE lower(email)=?', (email,)).fetchone(): return None
+        row = db.execute('SELECT number FROM install_numbers WHERE email=?', (email,)).fetchone()
+        if row and not db.execute('SELECT 1 FROM ships WHERE number=?', (row[0],)).fetchone(): return row[0]
+        number = issue_number(db)
+    except RuntimeError: return None
+    db.execute('DELETE FROM install_numbers WHERE email=?', (email,))   # a retired one stays taken in `ships`
+    db.execute('INSERT INTO install_numbers(email, number, issued) VALUES (?,?,?)', (email, number, now))
+    return number
+
+
+def held_number(db, email):
+    """The number held for this email that a new account may take as its login, or None: not yet any pilot's, and
+    no account's login."""
+    row = db.execute('SELECT number FROM install_numbers WHERE email=? AND number NOT IN (SELECT number FROM ships) '
+                     'AND number NOT IN (SELECT upper(name) FROM players)', ((email or '').strip().lower(),)).fetchone()
+    return row[0] if row else None
+
+
+def release_emails(db):
+    """An email no copy of the game and no account uses any more is not kept: its row goes. A number that never
+    became a pilot's goes back into the pool; one that did stays retired in `ships`, never reused."""
+    db.execute('DELETE FROM install_numbers WHERE email NOT IN (SELECT email FROM installs) '
+               'AND email NOT IN (SELECT lower(email) FROM players WHERE email IS NOT NULL)')
 
 
 def player_for_number(db, number):

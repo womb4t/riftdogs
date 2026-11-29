@@ -12,6 +12,11 @@ import urllib.parse
 import urllib.request
 
 
+class ServerUnavailable(OSError):
+    """The server or its proxy answered but can't serve the game (HTTP 5xx, or a reply that is not JSON, such as an
+    HTML error page): the same as not reaching it."""
+
+
 class UpdateRequired(RuntimeError):
     """The server needs a newer game than this one; the message is the server's own words."""
 
@@ -232,7 +237,8 @@ class RemoteSave:
             with self.opener.open(req,timeout=5) as response:
                 raw = response.read(300000)
                 if len(raw) >= 300000: raise ValueError('Server response too large')
-                return json.loads(raw)
+                try: return json.loads(raw)
+                except ValueError: raise ServerUnavailable('The server sent a reply that is not the game\'s') from None
         except urllib.error.HTTPError as error:
             if error.code == 426:
                 message = update_message(error); error.close()
@@ -254,6 +260,7 @@ class RemoteSave:
             if error.code == 409 and endpoint != '/v1/save': raise RuntimeError('This player is already online on another computer') from None
             if error.code == 409: raise Conflict('Server save changed on another computer. Local progress retained; reconnect to resolve.') from None
             if error.code == 401: raise RuntimeError('Server rejected the player token') from None
+            if error.code >= 500: raise ServerUnavailable(f'Server returned HTTP {error.code}') from None
             raise RuntimeError(f'Server returned HTTP {error.code}') from None
 
     def licence(self, action, public):
@@ -313,6 +320,9 @@ class RemoteSave:
             self.revision = meta['revision']
             self.status = 'Server: unavailable; saving locally, retrying'
             return
+        # JSON that isn't the save asked for (a captive portal, a broken proxy) can't be played on: treat it as offline
+        if type(remote) is not dict or 'revision' not in remote or 'save' not in remote:
+            raise ServerUnavailable('The server sent a reply that is not the game\'s')
         self.revision = remote['revision']
         if type(remote.get('player')) is str and 0 < len(remote['player']) <= 32: self.player_name = remote['player']
         remote_save = remote['save']

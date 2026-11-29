@@ -1,6 +1,6 @@
 # Riftdogs privacy notice
 
-Offline play keeps your game and your save on your own computer. Every copy of the game, online or offline, does tell Riftdogs that it exists; the next section says exactly what is sent.
+Your online progress is saved on the Riftdogs server. Offline play is its own game: it is saved on this computer and never counts towards your online game, and the game must go online once to get your pilot number before you can play at all. Every copy of the game, online or offline, does tell Riftdogs that it exists; the next section says exactly what is sent.
 
 ## Every copy of the game
 
@@ -14,6 +14,7 @@ Whenever the game is installed and your computer is online, it checks in with Ri
 
 Riftdogs sends back your place in the queue, whether an online place is ready for you, and whether an update is needed or recommended. It can also send **messages** to your copy of the game. They appear on the start screen under FROM RIFTDOGS and in the communicator log; the game keeps them on this computer, with which ones you have read. **Each message is deleted from the server once it expires, at most 90 days after it is sent.**
 
+- **Your pilot number.** The server gives each email a **pilot number** (like RD-3333) the first time a copy of the game checks in with it; every copy with that email shows the same one on the start screen. It keeps the number with your email, and when you are let in and join the galaxy, it becomes your pilot number there. Once no copy of the game and no account uses your email, the server forgets the email with its number. A number that became a pilot's is never given to anyone else; one that never joined the galaxy can be given to someone new.
 - **An install not seen for 24 months is deleted**, with its messages, and its email once no other copy of the game uses that email.
 - **Forget this computer:** Connection settings → Forget this computer (if you have an online account it reads Remove my email, which does the same for your email). Riftdogs deletes this install and the messages sent to it, and, once no other copy of the game uses your email, your email, your place in the queue and the messages sent to that email. The game forgets its install ID and key here. Bug reports already sent are kept without the install ID. You can give an email again later to be checked in again.
 
@@ -100,4 +101,4 @@ We keep queued and sent email records (your address, which email it was, and whe
 - **Delete my account:** Connection settings → Delete my account, then type your pilot number to confirm. The server deletes your account, login, email, saves, save history, trade records, communicator data, skipper names, licence and messages waiting for you at once, and from its backups within 30 days. The game forgets your login and its copy of your online save on this computer and, for an account on the Riftdogs server, forgets this computer's install as Forget this computer does; your email's place in the queue goes too, and the email itself once no other copy uses it. Payment codes you made that nobody has redeemed yet are cancelled. Records other players need (a payment code they redeemed from you) and your bug reports are kept without your name, though another player's own statement still shows the line it got (for example a payment from you).
 - **Or ask the operator** of the server you play on, who can do the same for you.
 
-Your offline pilot is never touched by either.
+Your offline game on your computer is never touched by either, and is never sent to Riftdogs.

@@ -4,7 +4,6 @@ Run: python3 riftdogs.py   Test: python3 riftdogs.py --self-test
 """
 import argparse
 import ctypes as C
-import ctypes.util
 import json
 import math
 import os
@@ -19,8 +18,6 @@ import urllib.request
 import urllib.parse
 import uuid
 import tempfile
-import fcntl
-import shutil
 import subprocess
 import textwrap
 from market import Market, demand_factor, quote_price
@@ -38,10 +35,11 @@ import save_sync
 import startup
 import stations
 import ships
+import platforms
 import cockpit
 import secrets
 
-VERSION = '0.19.1'
+VERSION = '0.20.0'
 GAME_NAME = 'Riftdogs'   # the player-facing name; file, save and config names keep 'riftdogs' for now
 HOSTILITY_COOLDOWN_SECONDS = 30*60
 STATION_POLICE_CAPACITY = 6
@@ -308,7 +306,7 @@ PROFILES = [
     ('Lawless', 1.2, 11500), ('Self Determined State', 6.4, 12800),
     ('Wartorn', 0.8, 4200), ('Collective', 3.6, 8100)]
 
-SAVE = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share') / 'riftdogs' / 'save.json'
+SAVE = platforms.data_home() / 'riftdogs' / 'save.json'
 # Bug reports and suggestions wait here, one file each, until an online session sends them.
 FEEDBACK_OUTBOX = SAVE.parent / 'feedback-outbox'
 # Settings that belong to this computer, not the pilot (so not in the save): next to connection.json.
@@ -1111,15 +1109,7 @@ class Pilot:
 
 
 def find_sdl_library(name):
-    # The macOS app carries its own SDL frameworks; Homebrew installs outside the default dyld path.
-    bundled = Path(os.environ.get('RIFTDOGS_FRAMEWORKS','/nonexistent'))/f'{name}.framework'/name
-    if bundled.exists(): return str(bundled)
-    found = ctypes.util.find_library(name)
-    if found: return found
-    for folder in ('/opt/homebrew/lib', '/usr/local/lib'):
-        candidate = Path(folder) / f'lib{name}.dylib'
-        if candidate.exists(): return str(candidate)
-    return f'lib{name}.so'
+    return platforms.sdl_library(name)
 
 
 def bind(lib, name, restype, args):
@@ -1168,17 +1158,21 @@ class Display:
             _fields_ = [('r', C.c_uint8), ('g', C.c_uint8), ('b', C.c_uint8), ('a', C.c_uint8)]
         self.Color = Color
         self.rendertext = bind(self.ttf, 'TTF_RenderUTF8_Blended', ptr, [ptr, C.c_char_p, Color])
+        error = bind(self.sdl, 'SDL_GetError', C.c_char_p, [])
+        def why(): return (error() or b'').decode('utf-8', 'replace') or 'no reason given'
         if self.init(32) != 0:
-            raise RuntimeError('SDL could not open the display.')
+            raise RuntimeError(f'SDL could not open the display: {why()}')
         bind(self.sdl, 'SDL_SetHint', C.c_int, [C.c_char_p, C.c_char_p])(b'SDL_VIDEO_X11_WMCLASS', b'riftdogs')
         self.win = self.window(GAME_NAME.encode(), 0x2FFF0000, 0x2FFF0000, W, H, 0x2024)
+        if not self.win:
+            raise RuntimeError(f'Could not create game window: {why()}')
         self.r = self.renderer(self.win, -1, 2) or self.renderer(self.win, -1, 0)
+        if not self.r:
+            raise RuntimeError(f'Could not draw in the game window: {why()}')
         bind(self.sdl, 'SDL_RenderSetLogicalSize', C.c_int, [ptr, i, i])(self.r, W, H)
         bind(self.sdl,'SDL_StartTextInput',None,[])()
         self.fullscreen = bind(self.sdl, 'SDL_SetWindowFullscreen', i, [ptr, C.c_uint32])
         self.is_fullscreen = False
-        if not self.win or not self.r:
-            raise RuntimeError('Could not create game window.')
         # A frame of wireframe ships draws over a thousand lines, so this Display's line is a closure making line's
         # two SDL calls without argtypes (ctypes passes plain ints fastest that way, the renderer as a ready-made
         # pointer), and skipping the colour when it is still the last line's. A Display made without __init__, as
@@ -1192,9 +1186,7 @@ class Display:
             raw_line(renderer, int(x1), int(y1), int(x2), int(y2))
         self.line = line
         if self.geometry: self.fast_geometry = renderer,self.sdl['SDL_RenderGeometry']   # polygon's, likewise
-        fonts = ['/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf', '/usr/share/fonts/TTF/DejaVuSansMono.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',
-                 '/System/Library/Fonts/Menlo.ttc', '/System/Library/Fonts/Monaco.ttf', '/Library/Fonts/Andale Mono.ttf', '/System/Library/Fonts/Supplemental/Andale Mono.ttf']
-        fontpath = next((p for p in fonts if Path(p).exists()), None)
+        fontpath = platforms.find_font()
         if not fontpath:
             raise RuntimeError('A monospace font is required. Install DejaVu Sans Mono.')
         self.font = self.openfont(fontpath.encode(), 18)
@@ -1383,7 +1375,11 @@ class UpdateNotice:
         except OSError: pass
 
 
+UNSAVED_TAG = 'OFFLINE GAME'   # at the ticker's right end, all session, in offline play (never counts online)
+
+
 class Game:
+    unsaved = False   # main() sets it for offline play: the offline game, saved on this computer, never counts online
     def __init__(self, display):
         global VIEW
         VIEW = None   # until this session's market reports the Council's view
@@ -1972,16 +1968,29 @@ class Game:
     HERBERT_OFFER = ['Show me the ropes',"No thanks, I'll fly solo"]
     HERBERT_STEP = ['Got it','Say again','Wave him off']
 
+    HERBERT_NEXT = 'Next'
+
     def herbert_show(self, lines, face=None):
-        """Open his docked panel on these lines, with the face of the last and the choices for the stage now."""
+        """Open his docked panel on these lines, one line a page (Kenton, 2026-11-29: one sentence a screen): each page
+        but the last has a Next button, and the last has the choices for the stage now and `face` (else its own)."""
         self.herbert_lesson_yields()
         stage = self.p.herbert['stage']
         lesson = self.p.licence['lesson'] is not None
         choices = self.HERBERT_OFFER if stage == 'offered' else self.HERBERT_STEP if stage == 'guiding' or lesson else ['Got it']
-        lines,face = [str(line) for line in lines],face or getattr(lines[-1],'face',None) or 'speaking'
+        faces = [getattr(line,'face',None) or 'speaking' for line in lines]
+        lines,face = [str(line) for line in lines],face or faces[-1]
+        faces[-1] = face
         if stage == 'offered': self.herbert_offer_shown = (lines,face)   # for showing it again unanswered
         self.herbert_pending = None
-        self.herbert_panel = dict(lines=lines,face=face,choices=list(choices),selected=0,hits=[],mode=self.mode,who='herbert')
+        self.herbert_panel = dict(lines=lines[:1],face=faces[0],choices=[self.HERBERT_NEXT] if len(lines) > 1 else list(choices),
+                                  selected=0,hits=[],mode=self.mode,who='herbert',pages=list(zip(lines[1:],faces[1:])),
+                                  final=list(choices))
+
+    def herbert_turn_page(self, panel):
+        """His panel's next page: the next line, with Next again unless it is the last, which has the panel's choices."""
+        (text,face),rest = panel['pages'][0],panel['pages'][1:]
+        self.herbert_panel = dict(panel,lines=[text],face=face,choices=[self.HERBERT_NEXT] if rest else list(panel['final']),
+                                  selected=0,hits=[],pages=rest)
 
     def varga_say(self, key, untimed=False, **fmt):
         """Examiner Varga's line for this key (placeholders filled from fmt), as Herbert's are shown: docked, her panel
@@ -2010,7 +2019,7 @@ class Game:
         if panel is not None and panel.get('mode',self.mode) != self.mode:
             self.herbert_panel = None
             if panel.get('who','herbert') != 'herbert': return None   # hers does not wait for the market
-            self.herbert_pending = self.herbert_waiting(panel['lines'],panel['face'])
+            self.herbert_pending = self.herbert_waiting(panel['lines']+[text for text,_ in panel.get('pages',())],panel['face'])
             if panel.get('more'): self.herbert_pending['more'] = panel['more']   # the rest of his note
         return self.herbert_panel
 
@@ -2027,6 +2036,7 @@ class Game:
         if panel is None or not 0 <= index < len(panel['choices']): return
         label = panel['choices'][index]
         self.herbert_panel = None
+        if panel.get('pages'): return self.herbert_turn_page(panel)   # Next: his next line
         if panel.get('more'): return self.herbert_note(panel['more'])   # the next page of his note
         if label == self.HERBERT_OFFER[0]:
             self.herbert_plan()
@@ -2051,7 +2061,7 @@ class Game:
         if not ctrl and k == 13:
             self.herbert_choose(panel['selected'])
             return True
-        if not ctrl and k in self.TRADING_KEYS and panel['choices'] == self.HERBERT_STEP:
+        if not ctrl and k in self.TRADING_KEYS and panel.get('final',panel['choices']) == self.HERBERT_STEP:
             return False   # guiding: buying and selling go on under his panel, which stays up with the instruction
         self.herbert_panel = None
         return False
@@ -5342,7 +5352,7 @@ class Game:
         remote = getattr(self,'remote_save',None)
         status_color = RED if remote and remote.conflicted else GOLD if remote and 'unavailable' in remote.status else GREEN
         if remote and remote.update_required: status_color = GOLD
-        d.text(35,155,(remote.update_required or remote.status) if remote else 'Offline game: progress saved on this laptop.',status_color)
+        d.text(35,155,(remote.update_required or remote.status) if remote else 'Offline game: saved on this computer, never counts online.' if self.unsaved else 'Offline game: progress saved on this laptop.',status_color)
         presence = getattr(self,'presence',None)
         if presence: d.text(35,180,presence.status+(' · '+self.market_client.status if self.market_client else ''),(140,185,255))
         descriptions = ['Save current state and close','Key bindings and flight help','Your saved private notes','Bug reports and suggestions','Check for game updates','Toggle display size','Beeps for danger; warnings still show','Name shown on your status panel','Who you are and how to play']
@@ -8017,19 +8027,21 @@ class Game:
         items = self.ticker_cache
         d.fill(0,TICKER_Y,W,TICKER_H,(8,20,32))
         left = 150
+        right = W-(len(UNSAVED_TAG)*11+24 if self.unsaved else 0)   # the unsaved tag keeps the ticker's right end
         widths = [len(item['text']+TICKER_GAP)*TICKER_CHAR for item in items]
         total = max(1,sum(widths))
         x = left-(now*TICKER_SPEED)%total
         self.ticker_hits = []
-        d.clip((left,TICKER_Y,W-left,TICKER_H))
-        while x < W:
+        d.clip((left,TICKER_Y,right-left,TICKER_H))
+        while x < right:
             for item,width in zip(items,widths):
-                if x+width > left and x < W:
+                if x+width > left and x < right:
                     d.text(x,TICKER_Y+5,item['text']+TICKER_GAP,GREEN)
-                    self.ticker_hits.append((max(left,int(x)),min(W,int(x+width)),item))
+                    self.ticker_hits.append((max(left,int(x)),min(right,int(x+width)),item))
                 x += width
         d.clip(None)
         d.text(12,TICKER_Y+5,'THE RELAY',GOLD)
+        if self.unsaved: d.text(right+12,TICKER_Y+5,UNSAVED_TAG,RED)
 
     def announce_events(self, now):
         """Galactic news: a new event is reported once. A solar flare blocks news from other systems."""
@@ -8671,12 +8683,7 @@ class Game:
                 'New release: '+latest if latest else ('No newer release detected.' if self.updates.checked else 'Offline, disabled, or check still pending.'),
                 '', 'When a new release is out, the start screen offers it at launch:',
                 'Enter installs it and restarts; Esc plays this version for now.',
-                'Saved games are preserved. To update by hand, in a terminal:',
-                '    python3 update.py', '',
-                'Or run the installed updater:',
-                '    python3 "${XDG_DATA_HOME:-$HOME/.local/share}/riftdogs/update.py"',
-                '', 'The updater requires a clean main branch and stops on local edits.',
-                'It fetches the official repository, then reruns the installer.',
+                *platforms.manual_update_hint().split('\n'),
                 'Release notes: github.com/womb4t/riftdogs/releases',
                 '', 'If an update fails, details are in update.log.',
                 'Use --no-update-check to disable network checks.', '', 'BACKSPACE returns. ESC saves and closes the game.']
@@ -9725,9 +9732,7 @@ def grant_testing_credits(amount):
 
 
 def notify(text):
-    if shutil.which('notify-send'): subprocess.run(['notify-send',GAME_NAME,text],check=False)
-    elif sys.platform == 'darwin':
-        subprocess.run(['osascript','-e','on run argv','-e','display notification (item 1 of argv) with title "Riftdogs"','-e','end run',text],check=False)
+    platforms.notify(GAME_NAME,text)
 
 
 def update_available():
@@ -9756,25 +9761,51 @@ def install_update(latest):
 
 def restart_updated():
     here = Path(__file__).resolve().parent
-    os.execv(sys.executable,[sys.executable,str(here/'riftdogs.py'),*sys.argv[1:],'--no-update-check'])
+    platforms.restart([sys.executable,str(here/'riftdogs.py'),*sys.argv[1:],'--no-update-check'])
+
+
+def pilot_number(client):
+    """The pilot number the server issued at check-in, or None: nobody plays without one."""
+    import checkin
+    state = client.snapshot() if client else checkin.load_state()
+    number = state.get('number') if isinstance(state,dict) else None
+    return number if type(number) is str and number else None
+
+
+def start_offline_game(config, save):
+    """The offline game is `save`, kept on this computer and never sent to a server. The first time there is none, it
+    starts as a copy of the last online pilot's local save (and engineering records) when this computer has one;
+    otherwise a fresh pilot. An offline game that exists is never replaced."""
+    import shutil
+    from save_sync import read_token,slot_name
+    save = Path(save)
+    if save.exists(): return
+    try: copy = save.parent/'servers'/slot_name(read_token(config['token_file']))
+    except (OSError,ValueError,KeyError,TypeError): return
+    save.parent.mkdir(parents=True,exist_ok=True)
+    for path in [copy/'save.json',*copy.glob('engineering-*.json')]:
+        if (save.parent/path.name).exists(): continue   # an offline engineering record is the offline game's own
+        try: shutil.copyfile(path,save.parent/(save.name if path.name == 'save.json' else path.name))
+        except OSError: pass
 
 
 def main():
     global SAVE
+    platforms.prepare()
     if '--version' in sys.argv:
         print(VERSION)
         return
     if '--self-test' in sys.argv:
         self_test()
         return
-    parser = argparse.ArgumentParser(description='Riftdogs — offline game with optional private progress server')
-    parser.add_argument('--offline',action='store_true',help='Start offline directly without the mode chooser')
+    parser = argparse.ArgumentParser(description='Riftdogs — online play is the shared galaxy; offline play is a separate game on this computer')
+    parser.add_argument('--offline',action='store_true',help='Play offline: the notice, then the offline game (never counts online)')
     parser.add_argument('--server')
     parser.add_argument('--token-file',type=Path)
     parser.add_argument('--allow-lan',action='store_true')
-    parser.add_argument('--import-local-save',action='store_true')
+    parser.add_argument('--import-local-save',action='store_true',help='Accepted for old launchers: the offline game is never imported online')
     parser.add_argument('--restore-server-save',action='store_true')
-    parser.add_argument('--offline-if-unavailable',action='store_true')
+    parser.add_argument('--offline-if-unavailable',action='store_true',help='Accepted for old launchers: a server that is down opens the offline notice')
     options, _ = parser.parse_known_args()
     display = None
     scratch = None
@@ -9797,26 +9828,12 @@ def main():
             FEEDBACK_OUTBOX.mkdir(parents=True,exist_ok=True)
             client = checkin.CheckinClient(FEEDBACK_OUTBOX)
             client.start()   # waits quietly for an email on a first launch; the start screen wakes it
-        if options.offline and not testing and (latest or checkin.needs_email(checkin.load_state())):
-            from startup import StartScreen,load_connection
-            display = Display()
-            screen = StartScreen(display,load_connection(),update=latest,checkin=client)
-            try:
-                if latest:
-                    answer = screen.ask_update()
-                    if answer == 'quit': return
-                    if answer == 'update':
-                        if screen.install(install_update):
-                            screen.close(); display.quit(); display = None
-                            restart_updated()
-                        notify(screen.error)
-                if screen.welcome is not None and screen.ask_email() == 'quit': return
-            finally: screen.close()
         if testing and options.server: raise ValueError('Testing CLI tools require offline mode')
         if '--smoke-test' in sys.argv:
             scratch = tempfile.TemporaryDirectory(prefix='riftdogs-smoke-')
             SAVE = Path(scratch.name)/'save.json'
-        if not testing and not options.offline:
+        unsaved = False   # offline play: SAVE is the offline game, which never goes to a server
+        if not testing:
             from startup import StartScreen,load_connection
             config = load_connection()
             if options.server:
@@ -9825,6 +9842,7 @@ def main():
             display = Display()
             screen = StartScreen(display,config,update=latest,checkin=client)
             if options.server: screen.selected = 0
+            if options.offline: screen.open_notice()   # --offline: the same notice, then the offline game
             try:
                 while True:
                     choice = screen.choose()
@@ -9834,36 +9852,52 @@ def main():
                             screen.close(); display.quit(); display = None
                             restart_updated()
                         continue
+                    config = screen.config
+                    if choice == 'unsaved':
+                        if not pilot_number(client):   # the start screen checks too; this is the last word
+                            screen.ask_for_number()
+                            continue
+                        unsaved = True
+                        break
+                    from startup import DEFAULT_SERVER
+                    if config['server'].strip().rstrip('/') == DEFAULT_SERVER and not pilot_number(client):
+                        screen.ask_for_number()   # no online play either without the pilot number
+                        continue
                     SAVE = offline_save
                     remote = None
+                    from save_sync import RemoteSave,UpdateRequired,pick_server
                     try:
-                        if choice == 'online':
-                            from save_sync import RemoteSave,pick_server
-                            config = screen.config
-                            screen.error = 'Connecting to your progress server...'
-                            screen.draw()
-                            # Fallback addresses (for example the host's home-network name) cover a public link that is down.
-                            server = pick_server([config['server']]+config.get('fallback_servers',[]),config['allow_lan'])
-                            remote = RemoteSave(server,config['token_file'],offline_save.parent,config['allow_lan'])
-                            SAVE = remote.save_path
-                            screen.error = 'Connecting to your progress server...'
-                            screen.draw()
+                        screen.error = 'Connecting to your progress server...'
+                        screen.draw()
+                        # Fallback addresses (for example the host's home-network name) cover a public link that is down.
+                        server = pick_server([config['server']]+config.get('fallback_servers',[]),config['allow_lan'])
+                        remote = RemoteSave(server,config['token_file'],offline_save.parent,config['allow_lan'])
+                        SAVE = remote.save_path
+                        screen.error = 'Connecting to your progress server...'
+                        screen.draw()
                         SAVE.parent.mkdir(parents=True,exist_ok=True)
                         instance_file = SAVE.with_suffix('.lock').open('a')
-                        fcntl.flock(instance_file,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                        if remote:
-                            remote.prepare(offline_save if config['import_local_save'] else None,
-                                           options.restore_server_save,options.offline_if_unavailable)
+                        try: platforms.lock(instance_file)
+                        except OSError: raise RuntimeError('Riftdogs is already running for this save. Close it before starting another copy.') from None
+                        # --offline-if-unavailable no longer keeps saved play going without the server: the notice instead.
+                        # The offline game never counts online, so it is never imported into an account.
+                        remote.prepare(None,options.restore_server_save,False)
                         break
                     except (OSError,RuntimeError,ValueError) as error:
                         if instance_file: instance_file.close(); instance_file = None
                         remote = None
-                        screen.error = str(error) if not isinstance(error,OSError) else 'Could not connect or open save. Check settings, retry, or choose Offline play.'
+                        # Can't reach the server (or it needs a newer game): the notice offers unsaved play.
+                        if isinstance(error,(OSError,UpdateRequired)): screen.open_notice('old' if isinstance(error,UpdateRequired) else 'offline')
+                        elif str(error) == 'Server rejected the player token': screen.open_notice('access')   # no login that works: unsaved play
+                        else: screen.error = str(error)
             finally: screen.close()
-        else:
+            if unsaved:
+                SAVE = offline_save
+                start_offline_game(config,SAVE)
+        if not remote:   # offline play and the testing tools: one copy of the game at a time on this save
             SAVE.parent.mkdir(parents=True,exist_ok=True)
             instance_file = SAVE.with_suffix('.lock').open('a')
-            try: fcntl.flock(instance_file,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            try: platforms.lock(instance_file)
             except OSError: raise RuntimeError('Riftdogs is already running for this save. Close it before starting another copy.')
         if '--grant-test-credits' in sys.argv:
             index = sys.argv.index('--grant-test-credits')
@@ -9874,6 +9908,7 @@ def main():
         game = Game(display)
         stations.warm()   # once, before play: the first station seen in flight would otherwise stall a frame
         game.checkin = client
+        game.unsaved = unsaved
         if remote:
             game.remote_save = remote
             from presence import PresenceClient

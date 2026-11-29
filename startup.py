@@ -1,9 +1,10 @@
-"""One entry point for offline and private-server play. Stores paths, never tokens."""
+"""One entry point for online play and offline play (its own game on this computer, never counted online). Stores paths, never tokens."""
 import ctypes as C
 import gzip
 import base64
 import json
 import names
+import platforms
 import os
 from pathlib import Path
 import re
@@ -22,7 +23,7 @@ EMAIL_CONSENT = "We'll only email you Riftdogs news. Remove it any time from Con
 
 
 def config_path():
-    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'riftdogs/connection.json'
+    return platforms.config_home()/'riftdogs/connection.json'
 
 
 def load_connection():
@@ -113,13 +114,16 @@ TERMS_LINK = (1095,688,80,30)
 JOINED_ELSEWHERE = 'This email joined the galaxy from another computer. Use Connection settings to sign in there.'
 
 
-def queue_wait_message(state):
-    """Online play on the Riftdogs server before this install is let in, for the check-in state as the queue line
-    reads it (under the start screen's 94 characters)."""
-    if state['joined_elsewhere']: return JOINED_ELSEWHERE
-    if not state['registered']: return "Online: waiting to reach the Riftdogs server. Play offline till you're in."
-    where = f"You're number {state['place']} in the queue" if state['place'] else "You're joining the queue"
-    return f"{where}. Play offline till you're in. Invite? Connection settings."
+# The Play now notice: NOTICE_HEADING, NOTICE_LINE, then the cause.
+NOTICE_CAUSES = dict(offline="You're offline: Riftdogs can't reach its server.",
+                     access="You haven't been given access to Riftdogs yet.",
+                     old='This version is too old for online play.',
+                     elsewhere=JOINED_ELSEWHERE)
+TRY_AGAIN_SECONDS = 10   # how long Try again waits for the check-in to bring a pilot number
+NO_ANSWER = "Still can't reach the Riftdogs server. Check your connection and try again."
+NOTICE_HEADING = 'Online play not available'
+NOTICE_LINE = 'Play will be offline, and game progress will not count towards the online game.'   # Kenton's words
+NEEDS_NUMBER = 'Riftdogs needs to go online once to get your pilot number. Check your connection and try again.'
 
 
 def open_document(name):
@@ -128,9 +132,7 @@ def open_document(name):
     path = Path(__file__).resolve().parent/name
     if not path.is_file(): return f'{name} is missing from the game folder. Reinstall Riftdogs to get it back.'
     try:
-        if sys.platform == 'win32': os.startfile(str(path))
-        else: subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open',str(path)],stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+        platforms.open_path(path)
     except OSError: return f'Read {name} in the game folder: {path}'
     return f'Opened {name}.'
 
@@ -182,6 +184,9 @@ class StartScreen:
     checkin = None    # the CheckinClient, or None
     joining = False   # the signup form is the Join the galaxy name form
     skipped_update = None   # the release the player answered Not now to: U asks again
+    notice = None     # the Play now notice's cause (a NOTICE_CAUSES key) while it is open
+    needs_number = False   # the 'go online once for your pilot number' screen is open: nobody plays without one
+    checking = False       # Try again's check-in is running in the background
     _state = None     # last read check-in state when there is no client
     def __init__(self, display, config, error='', update=None, checkin=None):
         self.d,self.config,self.error = display,dict(config),error
@@ -241,7 +246,7 @@ class StartScreen:
 
     def reopen_welcome(self):
         """The server refused the email while the player was on this screen: ask again."""
-        if self.welcome is None and not (self.settings or self.signup or self.deleting is not None) and _ck().needs_email(self.state()):
+        if self.welcome is None and not (self.settings or self.signup or self.deleting is not None or self.notice or self.needs_number) and _ck().needs_email(self.state()):
             self.open_welcome()
 
     def welcome_event(self, kind, value):
@@ -294,15 +299,74 @@ class StartScreen:
     def can_join(self):
         return bool(self.state()['claim']) and self.on_riftdogs() and not self.has_token()
 
+    def play_now(self):
+        """Does Play now go offline (the notice)? On the Riftdogs server without a login or a place to claim, or with a
+        required update. Otherwise Play now plays online: Join the galaxy first for an approved pilot without a name."""
+        state = self.state()
+        return self.on_riftdogs() and bool(state['must_update'] or not (self.has_token() or state['claim']))
+
+    def buttons(self):
+        # Kenton: one Play now button. It plays online when that's available and the account is approved, else offline.
+        return ('Play now','Connection settings')
+
+    def notice_cause(self):
+        """Why play is unsaved here: a required update, no access yet, or (also for --offline) no server."""
+        state,riftdogs = self.state(),self.on_riftdogs()
+        if riftdogs and state['must_update']: return 'old'
+        if riftdogs and not self.has_token() and state['joined_elsewhere']: return 'elsewhere'
+        if riftdogs and state['registered'] and not (self.has_token() or state['claim']): return 'access'
+        # Just after the email, before its first check-in lands: not offline unless the check-in has failed.
+        if riftdogs and state['email'] is not None and self.checkin is not None and not self.checkin.failures: return 'access'
+        return 'offline'
+
+    def has_number(self):
+        return bool(self.state().get('number'))   # the pilot number the server issues at check-in
+
+    def ask_for_number(self):
+        self.notice,self.needs_number,self.auto_at,self.error = None,True,None,''
+
+    def try_again(self):
+        """Try again: the check-in runs again, off the UI thread (reviving it can wait seconds), and the screen waits
+        up to TRY_AGAIN_SECONDS for the pilot number. With it, the start screen comes back; without, this screen stays
+        and says so."""
+        if self.checking: return
+        if _ck().needs_email(self.state()): return self.ask_email_again()   # the server refused the email: ask again
+        self.checking,self.error = True,''
+        def work():
+            got = refused = False
+            try:
+                if self.checkin: self.checkin.revive()
+                deadline = time.monotonic()+TRY_AGAIN_SECONDS
+                while True:
+                    if not self.checkin: self._state = _ck().load_state()
+                    got,refused = self.has_number(),_ck().needs_email(self.state())
+                    if got or refused or time.monotonic() >= deadline: break
+                    time.sleep(0.1)
+            except Exception: pass   # treated as no answer
+            finally:
+                if got: self.needs_number = False
+                elif refused: self.ask_email_again()
+                else: self.error = NO_ANSWER
+                self.checking = False
+        threading.Thread(target=work,name='try-again',daemon=True).start()
+
+    def ask_email_again(self):
+        self.needs_number,self.error = False,''
+        self.open_welcome()
+
+    def open_notice(self, cause=None):
+        self.notice = cause or self.notice_cause()
+        self.auto_at,self.error = None,''
+
     def queue_line(self):
         """(text, colour or None) for the line above the buttons, or None. A required update comes first."""
         from riftdogs import GOLD
         state,riftdogs = self.state(),self.on_riftdogs()
         how = ' Press U to update.' if self.skipped_update else ''
         if riftdogs and state['must_update']:
-            return f"Riftdogs {state['must_update']} or newer is needed for online play.{how or ' Offline play still works.'}",GOLD
+            return f"Riftdogs {state['must_update']} or newer is needed for online play.{how or ' Play now to play offline.'}",GOLD
         if riftdogs and not self.has_token():
-            if state['claim']: return "You're in! Choose Join the galaxy to pick your galaxy name.",GOLD
+            if state['claim']: return "You're in! Choose Play now to pick your galaxy name.",GOLD
             if state['joined_elsewhere']: return JOINED_ELSEWHERE,None
             if state['place']: return f"Online: you're number {state['place']} in the queue.",None
             if not state['registered']: return 'Online: waiting to reach the Riftdogs server.',None
@@ -313,8 +377,8 @@ class StartScreen:
         """Show the forced-update message and return True when online play on the Riftdogs server is not allowed."""
         version = self.state()['must_update']
         if not version or not self.on_riftdogs(): return False
-        self.error = (f'Riftdogs {version} or newer is needed online. Press U to update; Offline play still works.' if self.skipped_update else
-                      f'Riftdogs {version} or newer is needed for online play. Update to play online; Offline play still works.')
+        self.error = (f'Riftdogs {version} or newer is needed online. Press U to update, or Play now to play offline.' if self.skipped_update else
+                      f'Riftdogs {version} or newer is needed for online play. Update, or Play now to play offline.')
         return True
 
     def open_join(self):
@@ -340,7 +404,7 @@ class StartScreen:
         except OSError: self.error = 'Joined, but your login could not be saved. Check folder permissions.'; return
         self.edit_state(lambda state: state.update(claim=None))
         self.signup,self.joining = None,False
-        self.error = f'Welcome aboard, Skipper {name}! Choose Online play.'
+        self.error = f'Welcome aboard, Skipper {name}! Choose Play now.'
 
     def forget_computer(self):
         before,self.error = self.error,'Forgetting this computer...'
@@ -364,7 +428,9 @@ class StartScreen:
 
     def activate(self, index):
         if index == 0:
-            if self.must_update_error(): return None
+            # Kenton: no play at all, online or offline, until the server has given this pilot a number.
+            if self.on_riftdogs() and not self.has_number(): return self.ask_for_number()
+            if self.play_now(): return self.open_notice()
             if self.can_join():
                 self.open_join()
                 return None
@@ -372,14 +438,10 @@ class StartScreen:
                 self.settings = True
                 self.error = 'Enter your server address and private token file path.'
                 return None
-            if not Path(self.config['token_file']).expanduser().is_file():
-                if self.on_riftdogs():   # new pilots come in through the queue here, never the friends' sign-up form
-                    self.error = queue_wait_message(self.state())
-                    return None
+            if not Path(self.config['token_file']).expanduser().is_file():   # a friend's server: its sign-up form
                 self.open_signup('New pilot? Copy your invite code and click Paste invite, or sign up on the host\'s Wi-Fi.')
                 return None
             return 'online'
-        if index == 1: return 'offline'
         self.settings = True
         self.error = ''
         return None
@@ -401,9 +463,9 @@ class StartScreen:
             login,name,token = signup(self.config['server'],name,email,allow_lan=True)
             store_account(self.config,self.config['server'].rstrip('/'),login,token)
         except (RuntimeError,ValueError) as error: self.error = str(error); return None
-        except OSError: self.error = 'Could not reach the server. Check your connection, or play offline.'; return None
+        except OSError: self.error = 'Could not reach the server. Check your connection and try again.'; return None
         self.signup = None
-        self.error = f'Welcome aboard, Skipper {name}! Choose Online play.'
+        self.error = f'Welcome aboard, Skipper {name}! Choose Play now.'
         return None
 
     def form_event(self, kind, value, record, keys, limits):
@@ -435,6 +497,20 @@ class StartScreen:
                 from riftdogs import VERSION
                 self.skipped_update,self.update = self.update,None
                 self.error = f'Update skipped for now: playing v{VERSION}. You will be asked again next launch.'
+            return None
+        x,y = value if kind == 'click' else (0,0)
+        if self.needs_number and self.welcome is None:
+            # [Try again] [Quit]: Enter tries again; Esc (below) and Quit close the game.
+            if (kind == 'down' and value == 13) or (kind == 'click' and 70 <= x <= 370 and 550 <= y <= 596): self.try_again()
+            elif (kind == 'down' and value == 27) or (kind == 'click' and 730 <= x <= 1030 and 550 <= y <= 596): return 'quit'
+            return None
+        if self.notice and self.welcome is None:
+            # [Play offline] [Back]: Enter plays unsaved, Esc goes back to the start screen.
+            if (kind == 'down' and value == 13) or (kind == 'click' and 70 <= x <= 370 and 550 <= y <= 596):
+                if not self.has_number(): return self.ask_for_number()
+                self.notice = None
+                return 'unsaved'
+            if (kind == 'down' and value in (27,8)) or (kind == 'click' and 730 <= x <= 1030 and 550 <= y <= 596): self.notice = None
             return None
         if kind == 'down' and value == 27: return 'quit'
         if kind in ('down','click','text'): self.auto_at = None
@@ -485,7 +561,6 @@ class StartScreen:
                 if 70 <= x <= 1030 and 200 <= y <= 244: self.field,self.replace_field = 0,False
                 elif 70 <= x <= 1030 and 295 <= y <= 339: self.field,self.replace_field = 1,False
                 elif 70 <= x <= 1030 and 380 <= y <= 414: self.config['allow_lan'] = not self.config['allow_lan']
-                elif 70 <= x <= 1030 and 435 <= y <= 469: self.config['import_local_save'] = not self.config['import_local_save']
                 elif 70 <= x <= 370 and 550 <= y <= 596: self.save_settings()
                 elif 390 <= x <= 710 and 550 <= y <= 596: self.paste_invite()
                 elif 70 <= x <= 370 and 490 <= y <= 530: self.open_signup()
@@ -509,18 +584,17 @@ class StartScreen:
                 self.replace_field = False
             return None
         if kind == 'down':
-            if value in (UP,LEFT): self.selected = (self.selected-1)%3
-            elif value in (DOWN,RIGHT,9): self.selected = (self.selected+1)%3
+            if value in (UP,LEFT): self.selected = (self.selected-1)%2
+            elif value in (DOWN,RIGHT,9): self.selected = (self.selected+1)%2
             elif value in (13,32): return self.activate(self.selected)
             elif value == ord('o'): return self.activate(0)
-            elif value == ord('f'): return self.activate(1)
             elif value == ord('m'): self.mark_read()
             elif value == ord('u') and self.skipped_update: self.update = self.skipped_update   # the update question again
         elif kind == 'click':
             x,y = value
             bx,by,bw,bh = UNREAD_BOX
             if bx <= x <= bx+bw and by <= y <= by+bh and self.unread(): self.mark_read(); return None
-            for index in range(3):
+            for index in range(2):
                 if 110+index*300 <= x <= 390+index*300 and 631 <= y <= 679:
                     self.selected = index
                     return self.activate(index)
@@ -542,7 +616,7 @@ class StartScreen:
         except (ValueError,RuntimeError) as error: self.error = str(error); return None
         except OSError: self.error = 'Could not save the invite. Check folder permissions.'; return None
         self.settings = False
-        self.error = f'Invite accepted: you are {name}. Choose Online play.'
+        self.error = f'Invite accepted: you are {name}. Choose Play now.'
         return None
 
     def account(self):
@@ -699,7 +773,7 @@ class StartScreen:
                     if self.replace_field and text: d.fill(76,y+6,len(text)*11+8,32,(20,65,70))
                     d.text(80,y+10,text+('_' if int(time.monotonic()*2)%2 == 0 else ''),GOLD)
                 else: d.text(80,y+10,self.config[key][-82:] or '(click to enter)')
-            for y,key,label in ((380,'allow_lan','Allow HTTP on a trusted home network'),(435,'import_local_save','Import offline pilot only if this server account is empty')):
+            for y,key,label in ((380,'allow_lan','Allow HTTP on a trusted home network'),):
                 d.text(70,y,('[X] ' if self.config[key] else '[ ] ')+label,GREEN)
             for x,label in ((70,'New pilot? Sign up'),(390,'Remove my email' if self.has_token(saved=True) else 'Forget this computer'),(730,'Delete my account')):
                 d.rect(x,490,300 if x != 390 else 320,40,GREEN); d.text(x+15,500,label,GREEN)
@@ -714,6 +788,24 @@ class StartScreen:
             d.rect(570,655,420,44,GREEN); d.text(585,667,'Not now (N / Esc)',GREEN)
         elif self.welcome is not None:
             self.draw_welcome()
+        elif self.needs_number:
+            d.fill(40,90,1020,545,(5,15,25))
+            first,second = NEEDS_NUMBER.split('. ',1)   # two lines: it is wider than the panel
+            d.text(70,110,first+'.',GOLD)
+            d.text(70,155,second)
+            if self.checking: d.text(70,495,'Checking in...',GOLD)
+            else: d.text(70,495,'Enter tries again. ESC closes the game.')
+            d.rect(70,550,300,46,GREEN); d.text(85,562,'Try again',GREEN)
+            d.rect(730,550,300,46,GREEN); d.text(745,562,'Quit',GREEN)
+        elif self.notice:
+            d.fill(40,90,1020,545,(5,15,25))
+            # Kenton's message, then why online play isn't available.
+            d.text(70,110,NOTICE_HEADING,GOLD)
+            d.text(70,155,NOTICE_LINE)
+            d.text(70,220,NOTICE_CAUSES[self.notice])
+            d.text(70,495,'Enter plays offline. ESC goes back.')
+            d.rect(70,550,300,46,GREEN); d.text(85,562,'Play offline',GREEN)
+            d.rect(730,550,300,46,GREEN); d.text(745,562,'Back',GREEN)
         else:
             unread = self.unread()
             if unread:
@@ -734,15 +826,17 @@ class StartScreen:
             else:       # nothing needs the space: the alpha notice, a little wider than the box (103 characters)
                 d.fill(40,596,1130,30,(5,15,25))
                 d.text(45,600,ALPHA_LINE,GOLD)
-            join = self.can_join()
-            for index,label in enumerate(('Join the galaxy' if join else 'Online play','Offline play','Connection settings')):
+            for index,label in enumerate(self.buttons()):
                 x = 110+index*300
                 d.rect(x,631,280,48,GOLD if index == self.selected else GREEN)
                 d.text(x+15,646,label,GOLD if index == self.selected else GREEN)
             if self.installing: pass
             elif self.auto_at: d.text(110,693,f'Connecting to online play in {max(0,self.auto_at-time.monotonic()):.0f}s - press any key to choose',GOLD)
             else: d.text(110,693,'Arrows choose / Enter opens / Click to play / ESC closes')
-        if not self.settings and self.deleting is None and not self.update and self.welcome is None and not self.joining:
+            number = self.state().get('number')
+            # quiet grey, left of Privacy; the longer auto-connect countdown would run into it
+            if number and not self.auto_at and not self.installing: d.text(765,693,f'Pilot number {number}',(120,140,150))
+        if not self.settings and self.deleting is None and not self.update and self.welcome is None and not self.joining and not self.notice and not self.needs_number:
             for (x,y,w,h),label in ((PRIVACY_LINK,'Privacy'),(TERMS_LINK,'Terms')):
                 d.text(x+5,y+5,label,GREEN); d.fill(x+5,y+h-4,len(label)*11,1,GREEN)
         if self.error and self.welcome is None: d.text(45,727,self.error[:94],GOLD if self.error.startswith(GOLD_PREFIXES) else RED)
@@ -789,27 +883,6 @@ class StartScreen:
         self.error = f'Update {latest} could not be installed; playing v{VERSION}. Details: update.log'
         return False
 
-    def ask_update(self):
-        """Only the update question (for --offline launches): 'update', 'skip' or 'quit'."""
-        while self.update:
-            for kind,value in self.d.events():
-                choice = self.event(kind,value)
-                if choice: return choice
-                if not self.update: return 'skip'
-            self.draw()
-            time.sleep(1/60)
-        return 'skip'
-
-    def ask_email(self):
-        """Only the email screen (for --offline launches): 'ok' or 'quit'."""
-        while self.welcome is not None:
-            for kind,value in self.d.events():
-                if self.event(kind,value) == 'quit': return 'quit'
-                if self.welcome is None: return 'ok'
-            self.draw()
-            time.sleep(1/60)
-        return 'ok'
-
     def remember(self, mode):
         self.auto_at = None
         if self.config.get('last_mode') == mode: return
@@ -830,7 +903,7 @@ class StartScreen:
             for kind,value in self.d.events():
                 choice = self.event(kind,value)
                 if choice:
-                    if choice in ('online','offline'): self.remember(choice)
+                    if choice == 'online': self.remember(choice)   # unsaved play keeps the last mode: back online next time
                     return choice
             if self.auto_at and time.monotonic() >= self.auto_at:
                 if self.must_update_error(): self.auto_at = None   # a forced update arrived: do not connect by itself

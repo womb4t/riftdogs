@@ -17,6 +17,9 @@ import tempfile
 import urllib.error
 import urllib.request
 
+import platforms
+import sshsig
+
 OFFICIAL = 'https://github.com/womb4t/riftdogs'
 REPOS = ('womb4t/riftdogs',)
 # GitHub names a release archive's top folder after the repository: riftdogs-X.
@@ -71,7 +74,7 @@ def resolve_checkout(here):
 
 
 def installer_name():
-    return 'install-mac.sh' if sys.platform == 'darwin' else 'install.sh'
+    return Path(platforms.installer_command('.')[-1]).name
 
 
 def official_remote(url):
@@ -164,8 +167,13 @@ def parse_manifest(manifest):
 
 
 def ssh_verify(data, signature, namespace):
-    """ssh-keygen -Y verify against RELEASE_SIGNERS as principal riftdogs-release; raises unless it succeeds."""
+    """ssh-keygen -Y verify (sshsig.verify on Windows) against RELEASE_SIGNERS as principal riftdogs-release;
+    raises unless it succeeds."""
     require_release_key()
+    if platforms.pure_python_signatures():
+        try: sshsig.verify(RELEASE_SIGNERS, NAMESPACE, namespace, data, signature)
+        except Exception: raise ValueError(UNSIGNED) from None   # any failure at all refuses the update
+        return
     if not shutil.which('ssh-keygen'): raise ValueError(NO_SSH_KEYGEN)
     with tempfile.TemporaryDirectory(prefix='riftdogs-verify-') as folder:
         sig = Path(folder)/'signature.sig'
@@ -287,7 +295,8 @@ def release_update(dry_run):
         tree.mkdir()
         source = extract_release(archive,tree)
         check_release(source,files,version)
-        subprocess.run(['bash',str(source/installer_name())],check=True,cwd=source,env={**os.environ,'RIFTDOGS_FROM_RELEASE':'1'})
+        subprocess.run(platforms.installer_command(source),check=True,cwd=source,env={**os.environ,'RIFTDOGS_FROM_RELEASE':'1'},
+                       **platforms.quiet_process())
     finally:
         shutil.rmtree(work,ignore_errors=True)
     print('Update complete. Restart Riftdogs to use the new version.')
@@ -328,7 +337,7 @@ def main():
             target = verify_tag(repo,tag)
             print(f'Release {tag} is signed by Riftdogs.',flush=True)
         subprocess.run(['git','-C',str(repo),'merge','--ff-only',target],check=True,timeout=120)
-        subprocess.run(['bash',str(repo/installer_name())],check=True,cwd=repo)
+        subprocess.run(platforms.installer_command(repo),check=True,cwd=repo,**platforms.quiet_process())
         print('Update complete. Restart Riftdogs to use the new version.')
     except (OSError,ValueError,KeyError,StopIteration,tarfile.TarError,subprocess.CalledProcessError,subprocess.TimeoutExpired) as error:
         print(f'Update stopped: {error}',file=sys.stderr)

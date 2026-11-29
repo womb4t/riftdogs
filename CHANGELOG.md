@@ -1,3 +1,14 @@
+# 0.20.0 — Play now, Windows and Linux
+
+- **Play now.** There's one button. It plays online when the STA has let you in; if online isn't available it says so ("Online play not available") and plays offline.
+- **Your pilot number comes first.** The first time your game checks in with your email, the STA gives you your pilot number and says whether you've been let in. Play, online or offline, starts once you have that number.
+- **The offline game is kept.** Offline play is saved on this computer and is still there next time, but it never counts towards the online game: it's never sent to the STA or brought online. The first offline game starts as a copy of this computer's online pilot, if it has one; after that the two never mix.
+- **Windows.** One line in PowerShell installs Riftdogs on Windows 10 and 11, with nothing to install first. Open it from the Start menu.
+- **Linux.** One line in a terminal installs Riftdogs on Ubuntu, Debian, Fedora, Arch, openSUSE, Omarchy and others. It adds the graphics libraries from your distribution, so it may ask for your password.
+- **Less reading with Herbert.** Everything he says is one sentence, and his panel shows one line at a time: Next turns to the next.
+- **Fixes.** The game finds SDL and its font on every Linux distribution it supports.
+- Server: update the server first. Then raise the minimum game version to 0.20.0: older games have no pilot number.
+
 # 0.19.1 — solid ships
 
 - **Solid ships.** The new ships are properly solid now: you no longer see through a hull to the lines behind it, from any angle.

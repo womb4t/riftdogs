@@ -79,10 +79,10 @@ def line(key, rng=random, **fmt):
 
 # What Herbert mutters on his card during her test: she cannot hear him.
 HERBERT_ASIDES = (
-    "She can't hear me, rookie. Throttle back.",
-    "Easy does it. She's watching the speed.",
-    "Breathe, rookie. You've done harder.",
-    "Mind the slot. She'll want it dead centre.",
-    "Don't rush it. Nobody ever failed for being slow.",
+    "She can't hear me, rookie, so throttle back.",
+    "Easy does it, she's watching the speed.",
+    "Breathe, rookie, you've done harder.",
+    "Mind the slot, she'll want it dead centre.",
+    "Don't rush it, nobody ever failed for being slow.",
     "Eyes on the beacon, not on her.",
 )
