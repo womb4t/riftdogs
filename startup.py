@@ -165,7 +165,6 @@ def fetch_news(server, timeout=3):
 
 GOLD_PREFIXES = ("You're number","You're joining",'Welcome','Invite accepted','Signing up','Installing','Opened','Accepting','Removing','Joining','Your email is removed','Deleting','Deleted')
 WELCOME_PRIVACY_X = 70+len('[ ] I agree to the privacy notice (required)')*11+20
-UNREAD_BOX = (40,478,1020,114)
 
 
 def _ck():
@@ -285,11 +284,17 @@ class StartScreen:
     def unread(self):
         return [n for n in self.state()['notices'] if not n['read']]
 
-    def mark_read(self):
+    def pending_message(self):
+        """The oldest unread message from Riftdogs, shown in a window before Play now works; None while another
+        panel is up or nothing is unread."""
+        if self.update or self.welcome is not None or self.needs_number or self.notice or self.settings: return None
+        if self.signup is not None or self.joining or self.deleting is not None or self.installing: return None
         unread = self.unread()
-        if not unread: return
-        newest = unread[-1]['id']
-        self.edit_state(lambda state: [n.update(read=True) for n in state['notices'] if n['id'] == newest])
+        return unread[0] if unread else None
+
+    def close_message(self, message):
+        self.edit_state(lambda state: [n.update(read=True) for n in state['notices'] if n['id'] == message['id']])
+
 
     def on_riftdogs(self):
         """Is the chosen server the Riftdogs one? Only then do the queue, Join the galaxy and Riftdogs' minimum
@@ -512,6 +517,11 @@ class StartScreen:
                 return 'unsaved'
             if (kind == 'down' and value in (27,8)) or (kind == 'click' and 730 <= x <= 1030 and 550 <= y <= 596): self.notice = None
             return None
+        message = self.pending_message()
+        if message:
+            # A message from Riftdogs comes first: Enter, Space, Esc or OK closes it; nothing else works until then.
+            if (kind == 'down' and value in (13,32,27)) or (kind == 'click' and 70 <= x <= 370 and 550 <= y <= 596): self.close_message(message)
+            return None
         if kind == 'down' and value == 27: return 'quit'
         if kind in ('down','click','text'): self.auto_at = None
         if self.welcome is not None:
@@ -588,12 +598,9 @@ class StartScreen:
             elif value in (DOWN,RIGHT,9): self.selected = (self.selected+1)%2
             elif value in (13,32): return self.activate(self.selected)
             elif value == ord('o'): return self.activate(0)
-            elif value == ord('m'): self.mark_read()
             elif value == ord('u') and self.skipped_update: self.update = self.skipped_update   # the update question again
         elif kind == 'click':
             x,y = value
-            bx,by,bw,bh = UNREAD_BOX
-            if bx <= x <= bx+bw and by <= y <= by+bh and self.unread(): self.mark_read(); return None
             for index in range(2):
                 if 110+index*300 <= x <= 390+index*300 and 631 <= y <= 679:
                     self.selected = index
@@ -806,16 +813,18 @@ class StartScreen:
             d.text(70,495,'Enter plays offline. ESC goes back.')
             d.rect(70,550,300,46,GREEN); d.text(85,562,'Play offline',GREEN)
             d.rect(730,550,300,46,GREEN); d.text(745,562,'Back',GREEN)
+        elif self.pending_message():
+            import textwrap
+            message = self.pending_message()
+            d.fill(40,90,1020,545,(5,15,25))
+            if message['important']: d.rect(40,90,1020,545,GOLD)
+            left = len(self.unread())-1
+            d.text(70,110,'MESSAGE FROM RIFTDOGS'+(f' (1 of {left+1})' if left else ''),GOLD)
+            for row,line in enumerate(textwrap.wrap(message['text'],85,max_lines=14,placeholder='…')): d.text(70,160+row*24,line,GREEN)
+            d.text(70,495,'Enter closes.')
+            d.rect(70,550,300,46,GOLD); d.text(85,562,'OK',GOLD)
         else:
-            unread = self.unread()
-            if unread:
-                import textwrap
-                d.fill(40,478,1020,114,(5,15,25))
-                d.text(55,486,f'FROM RIFTDOGS ({len(unread)} unread)',GOLD)
-                d.text(820,486,'M or click: mark read',GREEN)
-                for row,line in enumerate(textwrap.wrap(unread[-1]['text'],90,max_lines=3,placeholder='…')):
-                    d.text(55,512+row*24,line,GREEN)
-            elif self.news_started:
+            if self.news_started:   # unread messages from Riftdogs show in their own window first (pending_message)
                 d.fill(40,478,1020,114,(5,15,25))
                 for row,line in enumerate(relay_lines(self.news if isinstance(self.news,dict) else None) if self.news else [RELAY_MASTHEAD]):
                     d.text(55,486+row*26,line,GOLD if row == 0 else GREEN)
@@ -905,6 +914,7 @@ class StartScreen:
                 if choice:
                     if choice == 'online': self.remember(choice)   # unsaved play keeps the last mode: back online next time
                     return choice
+            if self.pending_message(): self.auto_at = None   # a message waits to be read: no going online by itself
             if self.auto_at and time.monotonic() >= self.auto_at:
                 if self.must_update_error(): self.auto_at = None   # a forced update arrived: do not connect by itself
                 else:

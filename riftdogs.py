@@ -39,7 +39,7 @@ import platforms
 import cockpit
 import secrets
 
-VERSION = '0.20.3'
+VERSION = '0.20.4'
 GAME_NAME = 'Riftdogs'   # the player-facing name; file, save and config names keep 'riftdogs' for now
 HOSTILITY_COOLDOWN_SECONDS = 30*60
 STATION_POLICE_CAPACITY = 6
@@ -321,6 +321,7 @@ PREFS_FILE = startup.config_path().with_name('prefs.json')
 # The cockpit alarm: one simple, calm chirp (from Hz, to Hz, seconds), a soft steady note (Kenton, 2026-11-29).
 ALARM_CHIRP = [(1320,1320,.08)]
 ALARM_EVERY = 1.6
+NOTICE_LAUNCH_WINDOW = 60   # seconds after launch when a message from Riftdogs may pop up anywhere; after that, only docked
 FEEDBACK_KEEPS_FLYING = ('flight','cruise','hyperspace','departure')   # screens that keep moving behind Ctrl+0
 ICON_SHIP = 76     # the cockpit ship icon's size: it fits its box at any turn
 MINE_BLAST = 190   # metres a mine's blast reaches, whether it goes off by itself or a laser sets it off   # seconds between chirps while the alarm sounds
@@ -1459,6 +1460,8 @@ class Game:
         self.announced_decrees = None   # decree ids already reported (seeded with those made before you arrived)
         self.radar_range = SCANNER_RANGE
         self.story = None               # the ticker story whose window is open
+        self.notice_queue = []          # messages from Riftdogs waiting to pop up (show_waiting_notice)
+        self.session_age = 0.           # seconds since this game was launched
         self.announced_tally = None     # the STA Tally day last reported
         self.station = [0., 0., 1500.]   # port A's centre, camera-relative
         self.station_axis = [0., 0., 1.]  # unit vector from port A towards port B, camera-relative
@@ -1842,6 +1845,8 @@ class Game:
 
     def update(self,dt):
         before = self.mode
+        self.session_age = getattr(self,'session_age',0.)+min(dt,1.)
+        self.show_waiting_notice()
         if self.comms_shown() or self.mode == 'comms': self.comms.mark_read()   # what the panel or page shows has been seen
         if self.comms_typing and not self.comms_shown(): self.comms_typing,self.comms_line = False,''
         self.update_middle()
@@ -2912,6 +2917,20 @@ class Game:
             important = bool(notice.get('important'))
             self.comms.local('RIFTDOGS',notice['text'],priority='urgency' if important else 'routine')
             if important: self.message = 'Message from Riftdogs: 5 reads.'
+            self.notice_queue.append(dict(text=notice['text'],kind='notice',ref=dict(important=important,id=notice.get('id'))))
+
+    def show_waiting_notice(self):
+        """Pop up the next message from Riftdogs, one at a time: in the first minute after launch (not in a fight), or
+        once docked. Never over another window, a hold screen, the report screen or typing."""
+        if getattr(self,'story',None): return
+        read = self.notices_read()
+        self.notice_queue = [n for n in self.notice_queue if n['ref']['id'] not in read]   # closed on the start screen
+        if not self.notice_queue: return
+        if self.mode in HOLD_SCREENS or self.mode == 'feedback' or self.typing() or self.comms_typing_now(): return
+        early = self.session_age < NOTICE_LAUNCH_WINDOW and not self.enemy
+        if early or self.session_mode() == 'market':
+            self.story = self.notice_queue.pop(0)
+            if self.message == 'Message from Riftdogs: 5 reads.': self.message = ''   # it's on screen now
 
     def update_shared_presence(self):
         presence = getattr(self,'presence',None)
@@ -5397,6 +5416,8 @@ class Game:
     def keyboard(self, k, ctrl=False):
         """A key from the keyboard: the key map above, then the game's own handlers."""
         self.swallow_text = None
+        story = getattr(self,'story',None)
+        if story and story['kind'] == 'notice' and k == 13 and not ctrl: return self.close_story()   # Enter closes a message
         # Herbert's panel takes Tab/Left/Right/Enter; any other key closes it and carries on (not while typing).
         if not (self.comms_typing_now() or self.typing() or self.inbox_busy()) and self.herbert_panel_key(k, ctrl): return
         # Typing: nothing reaches the ship or screens, except Escape, the global save-and-close.
@@ -7968,6 +7989,7 @@ class Game:
         """The text of a ticker story's window (a list of lines; empty for a quiet ticker)."""
         now = time.time() if now is None else now
         kind,ref = item['kind'],item['ref']
+        if kind == 'notice': return item['text'].split('\n')
         if kind == 'flare':
             minutes = math.ceil((ref or {}).get('seconds',0)/60)
             return ['Solar flare: local news only.',f'Back in about {minutes} min.']
@@ -8002,7 +8024,16 @@ class Game:
         return []
 
     def close_story(self):
-        self.story = None
+        story,self.story = getattr(self,'story',None),None
+        client = getattr(self,'checkin',None)
+        if story and story['kind'] == 'notice' and client is not None and hasattr(client,'edit'):   # seen: not again on the start screen
+            client.edit(lambda state: [n.update(read=True) for n in state['notices'] if n['id'] == story['ref']['id']])
+
+    def notices_read(self):
+        """Ids of messages from Riftdogs already closed (on the start screen or here)."""
+        client = getattr(self,'checkin',None)
+        if client is None or not hasattr(client,'snapshot'): return set()
+        return {n['id'] for n in client.snapshot()['notices'] if n['read']}
 
     def story_flying(self):
         return self.mode in ('flight','cruise','hyperspace')
@@ -8042,7 +8073,9 @@ class Game:
         (x,y,w,h),lines = self.story_layout()
         d.fill(x,y,w,h,(6,16,26))
         d.rect(x,y,w,h,GREEN)
-        heading = {'decree':'COUNCIL DECREE','tally':'STA TALLY','news':'GALACTIC NEWS','flare':'SOLAR FLARE'}.get(item['kind'],'THE RELAY')
+        heading = {'decree':'COUNCIL DECREE','tally':'STA TALLY','news':'GALACTIC NEWS','flare':'SOLAR FLARE',
+                   'notice':'MESSAGE FROM RIFTDOGS'}.get(item['kind'],'THE RELAY')
+        if item['kind'] == 'notice' and item['ref']['important']: d.rect(x+1,y+1,w-2,h-2,GOLD)
         d.text(x+16,y+12,heading,GOLD)
         d.rect(x+w-44,y+8,32,28,GREEN)
         d.text(x+w-37,y+11,'X',GOLD)

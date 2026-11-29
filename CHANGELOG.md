@@ -1,3 +1,8 @@
+# 0.20.4 — messages pop up
+
+- **Messages from Riftdogs pop up.** Before Play now, or in game when you next dock. Enter closes it; it stays in comms.
+- Server: no change needed.
+
 # 0.20.3 — fixes from your reports
 
 - **Shoot mines.** A laser sets a mine off; the blast hits anything within 190 m, you included.

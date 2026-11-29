@@ -1,6 +1,6 @@
 # Riftdogs
 
-A living galaxy you trade in. An original space trading game for **Linux**, macOS and Windows. Version **0.20.3**.
+A living galaxy you trade in. An original space trading game for **Linux**, macOS and Windows. Version **0.20.4**.
 
 - **Online:** a shared galaxy and market, other skippers on your scanner, the Relay's news and payment codes. The official server saves your progress.
 - **Offline:** its own game, saved on this computer. It never counts towards your online game.
@@ -55,7 +55,7 @@ Installs `~/Applications/Riftdogs.app` (Launchpad, Spotlight) with a private Pyt
 
 ### Windows
 
-Windows 10 or 11, 64-bit. No administrator rights. In PowerShell (Start, type `PowerShell`, Enter):
+Windows 10 or 11, 64-bit. No administrator rights. In PowerShell (Start, type `powershell.exe`, Enter):
 
 ```powershell
 irm https://raw.githubusercontent.com/womb4t/riftdogs/main/install-windows.ps1 | iex

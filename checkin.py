@@ -343,7 +343,7 @@ class CheckinClient:
             have = {n['id'] for n in s['notices']}
             for raw in data.get('notices', []) if type(data.get('notices')) is list else []:
                 n = _notice(raw, read=False)
-                if n is None or n['id'] in have or n['id'] <= s['since']: continue
+                if n is None or n['id'] in have or (n['id'] <= s['since'] and raw.get('scheduled') is not True): continue
                 have.add(n['id'])
                 s['notices'].append(n); self.new_notices.append(n)
                 s['since'] = max(s['since'], n['id'])
