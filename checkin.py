@@ -240,16 +240,16 @@ class CheckinClient:
                     with self.lock: state = copy.deepcopy(self.state)
                 return self._checkin(state)
             except Exception:   # a network library error must never end the thread; it is just a failed round
-                return self._fail('Cannot reach the server. Trying again later.')
+                return self._fail('Server unreachable. Retrying later.')
 
     def _register(self, state):
         body = dict(news=state['news'], privacy=True, version=self._version(), platform=sys.platform)
         if state['email']: body['email'] = state['email']
         if self.account: body['account'] = dict(name=self.account[0], token=self.account[1])
         try: status, data = self._post('/v1/install', body)
-        except OSError: return self._fail('Cannot reach the server. Trying again later.') and False
+        except OSError: return self._fail('Server unreachable. Retrying later.') and False
         if status in (200, 201) and (data is None or not (_text(data.get('key'), 500) and _text(data.get('install'), 100))):
-            return self._fail('The server sent an unexpected reply. Trying again later.')
+            return self._fail('Unexpected server reply. Retrying later.')
         data = data or {}
         if status in (200, 201) and _text(data.get('key'), 500) and _text(data.get('install'), 100):
             write_key(data['key'], self.folder)
@@ -261,10 +261,10 @@ class CheckinClient:
         if status == 404:
             self.delay, self.status = self.interval, ''
             return False
-        if status not in (400, 401): return self._fail('The server is busy. Trying again later.')
+        if status not in (400, 401): return self._fail('Server busy. Retrying later.')
         message = _text(data.get('error')) if status == 400 else ACCOUNT_REFUSED
         with self.lock:   # refused: show why, reopen the email screen, and wait for a new answer
-            self.state.update(email=None, register_error=message or 'Registration was not accepted. Check your email and try again.')
+            self.state.update(email=None, register_error=message or 'Not accepted. Check your email and try again.')
             save_state(self.state, self.folder)
         self.delay, self.status = self.interval, ''
         return False
@@ -315,8 +315,8 @@ class CheckinClient:
         if status == 404:
             self.delay, self.status = self.interval, ''
             return False
-        if status != 200: return self._fail('The server is busy. Trying again later.')
-        if data is None: return self._fail('The server sent an unexpected reply. Trying again later.')
+        if status != 200: return self._fail('Server busy. Retrying later.')
+        if data is None: return self._fail('Unexpected server reply. Retrying later.')
         received = {i for i in data.get('received', []) if type(i) is str} if type(data.get('received')) is list else set()
         rejected = {i for i in data.get('rejected', []) if type(i) is str} if type(data.get('rejected')) is list else set()
         for path, entry in entries:
@@ -351,7 +351,7 @@ class CheckinClient:
             save_state(s, self.folder)
 
 
-JOIN_FAILED = 'Could not join the galaxy right now. Try again later.'
+JOIN_FAILED = "Couldn't join the galaxy. Try again later."
 
 
 def join_galaxy(claim, name, opener=None):
@@ -371,7 +371,7 @@ def join_galaxy(claim, name, opener=None):
         finally: error.close()
     except Exception: raise OSError(JOIN_FAILED) from None
     if status in (400, 409):
-        raise ValueError(_text(data.get('error') if data else None) or 'That name was not accepted. Try another.')
+        raise ValueError(_text(data.get('error') if data else None) or 'Name not accepted. Try another.')
     if status == 403: raise OSError(_text(data.get('error') if data else None) or JOIN_FAILED)   # e.g. the server is full
     player, token = (data.get('player'), data.get('token')) if data else (None, None)
     if status in (200, 201) and type(player) is str and re.fullmatch(r'[A-Za-z0-9_-]{1,32}', player) and valid_token(token):

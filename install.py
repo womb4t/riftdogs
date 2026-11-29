@@ -56,7 +56,7 @@ def install_mac_app(target):
         (app/'Resources').mkdir(exist_ok=True)
         shutil.copy2(icon, app/'Resources'/'Riftdogs.icns')
     print('Installed! Open Riftdogs from Launchpad, Spotlight, or ~/Applications.')
-    print('Your saved game is preserved when reinstalling. When a new release is out, the start screen offers to install it.')
+    print('Saves are kept. The game offers new releases when they are out.')
 
 
 # Everything the installed game runs from. test_deploy checks every module the game imports is listed here.
@@ -100,7 +100,7 @@ def install(system=None):
         if ico.resolve() != (assets/ico.name).resolve():
             shutil.copy2(ico,assets/ico.name)
         print('Installed! Open Riftdogs from the Start menu.')
-        print('Your saved game is preserved when reinstalling. When a new release is out, the start screen offers to install it.')
+        print('Saves are kept. The game offers new releases when they are out.')
         return
     apps = data / 'applications'
     apps.mkdir(parents=True, exist_ok=True)
@@ -118,8 +118,8 @@ def install(system=None):
         subprocess.run([refresh, str(apps)], check=False)
     print('Installed! Open your app launcher or menu and search for Riftdogs.')
     print(f'Or run: python3 "{target / "riftdogs.py"}"')
-    print('Your saved game is preserved when reinstalling.')
-    print(f'For future updates: python3 "{target / "update.py"}"')
+    print('Saves are kept.')
+    print(f'Update: python3 "{target / "update.py"}"')
 
 
 if __name__ == '__main__':

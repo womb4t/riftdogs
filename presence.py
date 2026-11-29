@@ -120,7 +120,7 @@ class PresenceClient:
                 self.status = f'Universe: {len(result["players"])} players connected'
             except (OSError,RuntimeError,ValueError,KeyError):
                 self.snapshot = dict(players=[],you=None)
-                self.status = 'Universe unavailable — check server update/connection'
+                self.status = 'Universe unavailable: check update or connection'
             if getattr(self.remote,'update_required',None): return  # the server wants a newer game; stop asking
             next_send = time.monotonic()+.25
 

@@ -92,9 +92,9 @@ CUSTOMS_FINE = 25     # per tonne seized
 
 # Acts of the STA (Sovereign Trade Assembly): the galaxy's parliament sets the rules the Council acts within. Each arrives with a release.
 ACTS = [dict(title='The Living Economy Act', lines=[
-    'Worlds now change what they make when they cannot earn a living.',
-    'The Galactic Council sets trade tax and the interest rate, within the STA\'s rules.',
-    'Contraband is priced by demand and by the risk of bringing it in.'])]
+    'Worlds that can\'t earn a living change what they make.',
+    'The Council sets trade tax and interest rates, within STA rules.',
+    'Contraband prices follow demand and smuggling risk.'])]
 
 
 def customs(market, system):
@@ -276,7 +276,7 @@ def record(state, decree, system, now, names, goods, made):
     if names and goods:
         world, good = names[system], goods[decree['good']] if decree.get('good') is not None else ''
         decree['text'] = {'relief': f'Relief convoy sent to {world}',
-                          'beacon': f'Council builds a hyperspace beacon at {world}',
+                          'beacon': f'Hyperspace beacon built at {world}',
                           'grant': f"Council funds {world}'s {good.lower()} industry",
                           'industry': f'{world} licensed to produce {good}'}[decree['kind']]
     state['decrees'] = (state['decrees']+[decree])[-KEEP:]

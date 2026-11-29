@@ -1,3 +1,11 @@
+# 0.20.1 — less reading
+
+- **Crates.** Cargo is counted in crates, not tonnes: a 32-crate hold, prices a crate. Same numbers as before.
+- **Less to read.** Screens, the manual, Herbert, Varga and Ada say the same in fewer words.
+- **Shorter emails.** One line and a few bullets.
+- **Right keys.** Three hints named the wrong key; they now say Ctrl+0, 1 (Nav) and Ctrl+E.
+- Server: update the server for the shorter emails. Older games keep working.
+
 # 0.20.0 — Play now, Windows and Linux
 
 - **Play now.** There's one button. It plays online when the STA has let you in; if online isn't available it says so ("Online play not available") and plays offline.

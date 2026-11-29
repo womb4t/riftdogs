@@ -12,15 +12,15 @@ SKILL_NAMES = {
     'scooping': 'Mining and scooping', 'views': 'Views', 'rescue': 'Rescue', 'dsc': 'DSC', 'comms': 'Comms',
 }
 SKILL_HINTS = {
-    'trading': 'Sell cargo for more than you paid.',
-    'jump': 'Complete a hyperspace jump to another system.',
-    'cruise': 'Complete an interstellar cruise (T).',
+    'trading': 'Sell cargo at a profit.',
+    'jump': 'Jump to another system.',
+    'cruise': 'Fly an interstellar cruise (T).',
     'combat': 'Destroy a pirate.',
-    'scooping': 'Scoop loose ore or a cargo canister into the hold (needs scoops).',
-    'views': 'In one flight, look through the rear view (4) and pick a target from the radar or with TAB.',
-    'rescue': 'Reach a disabled ship and complete its repair.',
-    'dsc': 'Acknowledge a distress call on the DSC console (needs a DSC set).',
-    'comms': 'Send a radio message on channel 16 or to a contact (online).',
+    'scooping': 'Scoop ore or a canister (needs scoops).',
+    'views': 'In one flight, use the rear view (4) and target from radar or TAB.',
+    'rescue': 'Repair a disabled ship.',
+    'dsc': 'Acknowledge a DSC distress call (needs a DSC set).',
+    'comms': 'Radio channel 16 or a contact (online).',
 }
 LESSON_SKILLS = ('combat', 'scooping', 'dsc', 'rescue')
 
@@ -136,7 +136,7 @@ def can_book(record, now):
             return False, 'Logbook incomplete: %s.' % SKILL_NAMES[s]
     last = record['last_attempt']
     if last is not None and now - last < RETAKE_SECONDS:
-        return False, 'Wait %d seconds before another check flight.' % int(RETAKE_SECONDS - (now - last) + 0.999)
+        return False, 'Retake in %d seconds.' % int(RETAKE_SECONDS - (now - last) + 0.999)
     return True, ''
 
 

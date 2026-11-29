@@ -21,181 +21,181 @@ EVENTS = ('bought', 'launched', 'course', 'jumped', 'clearance', 'docked', 'sold
 STATE_KEYS = ('stage', 'step', 'trips', 'last_left', 'waved_off', 'plan', 'last_line', 'idle', 'nudged', 'since_intro')
 OPTIONAL_KEYS = ('alpha_said',)   # set once the pilot has been told about the alpha test (now by Ada Morrow); older saves lack it
 
-CALL_LINE = "Herbert's the name, forty years hauling freight: want me to show you how it's done?"
-END_LINE = "That's the job, rookie, and I'll be on the radio if you get stuck."
-GOODBYE_LINE = "Clear skies, full holds: you're on your own now, rookie."
+CALL_LINE = "Herbert here, forty years hauling freight: want me to show you how it's done?"
+END_LINE = "That's the job, rookie: call me if you get stuck."
+GOODBYE_LINE = "Clear skies, full holds: you're on your own now."
 
 # Placeholders: {good} and {port} are the planned good and port, {here} the system just docked at,
 # {profit} and {loss} whole credits. Docked lines fit the panel; a line under a FLIGHT_KEYS key fits the card.
-# Every line is ONE sentence (Kenton, 2026-11-29: players found too much reading); his panel shows one line a page.
+# Every line is ONE short sentence (Kenton, 2026-11-29: players found too much reading); his panel shows one line a page.
 LINES = {
     'call': (CALL_LINE,),
     'trip_done': (END_LINE,),
     # Said straight after the offer is answered, as its own line, so a new pilot knows where he lives.
     'call_hint': (
-        "I'm on comms, 5, and Ctrl+H brings me sooner.",
-        "Press 5 for comms if you need me, or Ctrl+H.",
+        "I'm on comms, 5, or Ctrl+H.",
+        "5 for comms if you need me, or Ctrl+H.",
     ),
     'goodbye': (GOODBYE_LINE,),
     # Turning the guided trip down, and being asked again later.
     'decline': (
-        "Suit yourself, but most people learn the expensive way.",
-        "Fair enough, I taught myself too and it took me three ships.",
+        "Suit yourself, but most learn the expensive way.",
+        "Fair enough, teaching myself cost me three ships.",
     ),
     'reoffer': (
-        "Changed your mind about learning the ropes?",
-        "Shall I talk you through a trip this time?",
+        "Ready to learn the ropes?",
+        "Shall I talk you through a trip?",
     ),
     'reoffer_later': (
-        "Call me once you're docked and I'll show you the ropes.",
-        "I can't teach you out here, so ask again once you're docked.",
+        "Call me once you're docked.",
+        "Ask again once you're docked.",
     ),
 
     # The guided trip, one instruction per step.
     'step_buy': (
-        "{port} pays well for {good}: pick it with UP/DOWN or a click, and B buys a tonne.",
-        "Buy {good} for {port}: UP/DOWN or a click picks it, and B buys a tonne a press.",
+        "{port} pays well for {good}: pick it with UP/DOWN or a click, and B buys a crate.",
+        "Buy {good} for {port}: UP/DOWN or a click picks it, and B buys a crate a press.",
     ),
     'step_buy_poor': (
-        "Slim pickings, but {good} for {port} will do: UP/DOWN or a click, and B buys a tonne.",
-        "Nothing pays much here, so take {good} to {port}: UP/DOWN or a click, and B buys a tonne.",
+        "Slim pickings, but {good} for {port} will do: UP/DOWN or a click, and B buys a crate.",
+        "Nothing pays much here, so take {good} to {port}: UP/DOWN or a click, and B buys a crate.",
     ),
     'step_buy_broke': (
-        "No credits, so press 3 for Money and J for a station job first.",
-        "Empty wallet, so it's 3 for Money and J for a station job before we shop.",
+        "No credits, so 3 for Money and J for a station job.",
+        "Empty wallet: 3 for Money, then J for a job.",
     ),
     'step_launch': (
-        "L asks control to let you out, and once they nod, L again.",
-        "Press L for clearance, wait for it, then L again.",
+        "L for clearance, then L again once they nod.",
+        "Press L, wait for clearance, then L again.",
     ),
     'step_course': (
-        "Press 1 for the chart, find {port} and lock it with Enter.",
-        "The chart's on 1: click {port}, or Enter, to lock the course.",
+        "1 for the chart, find {port} and lock it with Enter.",
+        "Chart's on 1: click {port}, or Enter, to lock the course.",
     ),
     'step_jump': (
-        "W for thrust out past 5 km, then hold H through the countdown.",
-        "Gently out past 5 km with W, then hold H for the jump.",
+        "W out past 5 km, then hold H through the countdown.",
+        "Past 5 km with W, then hold H to jump.",
     ),
     'step_clearance': (
-        "Press Y for guidance, then R for clearance inside 2.5 km.",
-        "Y for guidance, and under 2.5 km on the Docking page, R for clearance.",
+        "Y for guidance, then R for clearance inside 2.5 km.",
+        "Y for guidance, and inside 2.5 km, R for clearance.",
     ),
     'step_dock': (
         "Line up within 14 m across, 6 m up or down and 14 degrees of roll, under 25.",
-        "Steady: 14 m across, 6 m up or down, under 25, and R again if the 120 s clearance lapses.",
+        "Steady: 14 m across, 6 m up or down, under 25, and R again if the 120 s lapses.",
     ),
     'step_sell': (
-        "Here's the good bit: pick your cargo with UP/DOWN, and S sells a tonne at a time.",
-        "S sells a tonne at a time, so keep at it till the hold's empty.",
+        "Here's the good bit: pick your cargo with UP/DOWN, and S sells a crate at a time.",
+        "S sells a crate at a time, so keep at it till the hold's empty.",
     ),
 
     # His reaction when a step is done, before the next instruction.
     'done_buy': (
-        "Cargo aboard, so let's find someone who wants it.",
-        "Lovely, now let's find someone who wants all that rubbish.",
+        "Cargo aboard, now find a buyer.",
+        "Lovely, now find someone who wants that rubbish.",
     ),
     'done_launch': (
         "Out, and nothing scraped.",
-        "Clear of the station, almost as if you've done this before.",
+        "Clear, as if you'd done this before.",
     ),
     'done_course': (
         "Course plotted, lovely.",
-        "Course plotted: you're now marginally more useful than the ship's last owner.",
+        "Course plotted: already more use than her last owner.",
     ),
     'done_jump': (
-        "And here we are, still in one piece.",
-        "Jump done, and your stomach's nearly where you left it.",
+        "Here we are, still in one piece.",
+        "Jump done, and your stomach's nearly caught up.",
     ),
     'done_clearance': (
-        "Cleared, and the station isn't going to move out of your way.",
+        "Cleared, and the station won't move for you.",
         "They'll have you, so mind the paintwork.",
     ),
     'done_dock': (
-        "We're inside, and the ship's broadly the same shape as when we started.",
-        "Very tidy, but don't make a habit of showing off.",
+        "Inside, and the ship's roughly the same shape.",
+        "Tidy, but don't make a habit of showing off.",
     ),
     'launched_empty': (
-        "An empty hold is sightseeing, not freight, but I'll show you the way.",
-        "Nothing in the hold, so you're flying for the view.",
+        "An empty hold is sightseeing, not freight.",
+        "Nothing aboard, so you're flying for the view.",
     ),
     'came_back': (
-        "Same station you left, so launch again when you're ready.",
-        "That's not a trip, that's a lap, so off you go again.",
+        "Same station you left, so launch again.",
+        "That's a lap, not a trip, so off you go.",
     ),
     'left_unsold': (
-        "Your cargo, your call, so find a port that pays better.",
-        "Not selling here, then, so somewhere else had better want it.",
+        "Your cargo, your call: find a port that pays better.",
+        "Not selling here, so somewhere else had better want it.",
     ),
     'pick_up': (
-        "Still alive, then, so we'll carry on from where you are.",
-        "Right, where were we: new start, same job.",
+        "Still alive, so we carry on from here.",
+        "Right: new start, same job.",
     ),
     'dock_elsewhere': (
-        "{here} isn't where I said, but it's a port, so sell what you've got.",
-        "{here} isn't the port I had in mind, but they've got a market.",
+        "{here} isn't where I said, but sell what you've got.",
+        "{here} wasn't the plan, but they've got a market.",
     ),
     'nothing_to_sell': (
-        "{here} with an empty hold still counts as a trip, I suppose.",
-        "Made {here} with nothing to sell, but you can fly, and that's half of it.",
+        "{here} with an empty hold still counts, I suppose.",
+        "Made {here} with nothing to sell, but you can fly.",
     ),
     'profit': (
-        "Actual profit, {profit} cr, but don't get excited.",
-        "{profit} cr to the good, and I'd have been pleased with that myself.",
+        "{profit} cr profit, but don't get excited.",
+        "{profit} cr to the good, and I'd have taken that myself.",
     ),
     'loss': (
-        "Down {loss} cr, so check what it fetches before you buy.",
-        "Lost {loss} cr on that, as everyone does once.",
+        "Down {loss} cr, so check prices before you buy.",
+        "Lost {loss} cr, as everyone does once.",
     ),
     'even': (
-        "Broke even, which could be worse: you could be dead.",
-        "Not a credit made, but the ship's in one piece, and so are you.",
+        "Broke even, which beats dead.",
+        "Not a credit made, but you're in one piece.",
     ),
     'nudge': (
         "Take your time, and Ctrl+H if you're stuck.",
-        "Here it is again, rookie, and Ctrl+H any time.",
-        "No shame in this bit taking a while, and Ctrl+H if you're stuck.",
+        "Again, rookie, and Ctrl+H any time.",
+        "No shame in this taking a while, and Ctrl+H helps.",
     ),
     'wave_off': (
         "Suit yourself, and 5 for comms when it goes wrong.",
-        "Lovely, and I'm on comms, 5, for when you don't know what you're doing.",
+        "Lovely, I'm on comms, 5, when you're lost.",
     ),
 
     # "Call Herbert" answers, by situation.
     'call_attack': (
-        "Less talking, more flying: SPACE for lasers, or brake hard and let him overshoot.",
-        "Fight or run, don't dither: SPACE fires, M sends a missile.",
+        "Less talk, more flying: SPACE fires, or brake hard and let him overshoot.",
+        "Fight or run: SPACE fires, M sends a missile.",
     ),
     'call_fuel': (
-        "Not enough fuel for that, so refuel at a nearer port before you run dry: 2, then F.",
-        "Running dry is slow and boring, so refuel at a port you can reach: 2, then F.",
+        "Refuel at a nearer port before you run dry: 2, then F.",
+        "Running dry is slow, so refuel at a port you can reach: 2, then F.",
     ),
     'call_fuel_docked': (
-        "Tank's low, so 2 for VMS and F fills her up.",
-        "Have you considered putting some fuel in your spaceship with 2, then F?",
+        "Tank's low: 2 for VMS, then F.",
+        "Try putting fuel in your spaceship: 2, then F.",
     ),
     'call_buy_plan': (
-        "Today {good} to {port} looks decent, and B buys.",
+        "Today {good} to {port} looks decent: B buys.",
         "Try {good}, cheap here and better at {port}: B buys.",
     ),
     'call_buy': (
-        "An empty hold earns nothing, so find something cheap and press B.",
+        "An empty hold earns nothing, so buy something cheap with B.",
         "Buy low here and sell high elsewhere: B buys.",
     ),
     'call_cargo': (
-        "If it pays better here, S sells; if not, L, and take it somewhere that does.",
+        "S sells if it pays here, otherwise L and go where it does.",
         "S sells if the price is right, otherwise L and find a better market.",
     ),
     'call_lost': (
-        "Press 1 for the chart, pick a port, lock it with Enter, then hold H.",
-        "No course set, so 1 opens the chart: pick somewhere and lock it in.",
+        "1 for the chart, pick a port, Enter, then hold H.",
+        "No course set, so 1 for the chart and lock one in.",
     ),
     'call_course': (
-        "Course is set, so hold H to jump, then Y for guidance and R inside 2.5 km.",
-        "Hold H to jump, and there, Y for guidance and R once inside 2.5 km.",
+        "Hold H to jump, then Y for guidance and R inside 2.5 km.",
+        "Course set: hold H, then Y for guidance and R inside 2.5 km.",
     ),
     'clearance_now': (
-        "Inside 2.5 km, so R for clearance: you'll have 120 seconds.",
-        "Close enough: R for clearance, and you've 120 seconds to get in.",
+        "Inside 2.5 km: R for clearance, then 120 seconds to get in.",
+        "Close enough: R for clearance, and you've 120 seconds.",
     ),
 }
 
@@ -219,10 +219,10 @@ FLIGHT_KEYS = ('call_hint', 'wave_off', 'decline', 'reoffer_later', 'step_course
 # The note he leaves once the licence is issued: one page of his docked panel a line, shown in order.
 NOTE_FACE = 'amused'
 NOTE_LINES = (
-    "Well, rookie, the STA has made it official: you're a licensed Trade Dog.",
-    "Training's never free, and I've collected my fee from what you earned with me.",
-    "I've left you what a pilot needs: the basic ship, 400 credits, a tonne of food and a full tank.",
-    "Send me a message if you've questions, and clear skies, full holds: Herbert.",
+    "Well, rookie, the STA says you're a licensed Trade Dog.",
+    "Training's never free, so I've collected my fee from your earnings.",
+    "I've left you what a pilot needs: the basic ship, 400 credits, a crate of food and a full tank.",
+    "Any questions, send me a message, and clear skies: Herbert.",
 )
 
 
@@ -234,18 +234,18 @@ class Said(str):
 # His four short lessons, asked for from the licence screen: (intro, step lines..., done line). Said together
 # (the docked panel holds them all; the flight card shows the last), so the step (its last) stands on its own.
 LESSONS = {
-    'combat': ("Pirates turn up when you've something worth having, and each is worth a 35 cr bounty.",
-               "SPACE fires the lasers and M a missile, so keep your nose on him.",
+    'combat': ("Pirates come for good cargo, and each is a 35 cr bounty.",
+               "SPACE fires the lasers, M a missile: keep your nose on him.",
                "Well fought, if not as quick as I'd have been."),
-    'scooping': ("The ECS is 480 cr at outfitting, U on the VMS screen, and it scoops ore, canisters, even the sun.",
-                 "Under 50, the ECS draws in ore within 260 m, and a 700 cr Asteroid Energy Weapon is optional.",
-                 "Ore in the hold: an honest living, if not a quick one."),
-    'dsc': ("A DSC comms console is 450 cr at outfitting, at mech level 3 and up.",
-            "Alerts show on the Distress tab of the comms page, Ctrl+5, and acknowledging one tracks it.",
-            "There, you heard one, and whether you go is your own business."),
-    'rescue': ("A disabled ship shows as a gold contact, and N hails it within 1,500 m.",
-               "To repair it, get within 350 m under 30, select it with 5, then press 8 and H.",
-               "Another ship still flying, so do remember who fixed it."),
+    'scooping': ("The ECS, 480 cr at outfitting (U on VMS), scoops ore, canisters, even the sun.",
+                 "Under 50 it draws in ore within 260 m, and a 700 cr Asteroid Energy Weapon is optional.",
+                 "Ore in the hold: honest, if slow."),
+    'dsc': ("A DSC console is 450 cr at outfitting, mech level 3 and up.",
+            "Alerts show on the comms Distress tab, Ctrl+5, and acknowledging one tracks it.",
+            "You heard one, and whether you go is your business."),
+    'rescue': ("A disabled ship shows gold, and N hails it within 1,500 m.",
+               "To repair it, get within 350 m under 30, select it with 5, then 8 and H.",
+               "Another ship flying, so remember who fixed it."),
 }
 LESSON_FACES = ('serious', 'speaking', 'amused')   # intro, step, done
 

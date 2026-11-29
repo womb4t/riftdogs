@@ -15,8 +15,7 @@ main() {
     exit 1
   fi
   if [[ "$(id -u)" == 0 ]]; then
-    echo 'Run this as yourself, not as root (and without sudo in front). Riftdogs installs for your user,' >&2
-    echo 'and asks for your password only if your system needs a package for it.' >&2
+    echo 'Run this as yourself, not as root or with sudo. It asks for your password only if it needs a package.' >&2
     exit 1
   fi
 
@@ -52,7 +51,7 @@ main() {
     missing="$(check_missing "$source_dir")"
     if [[ -n "$missing" ]]; then
       echo "Riftdogs still can't find: $(describe "$missing")." >&2
-      echo 'The packages were installed, but the game cannot load them. Please tell us which Linux you use: hello@riftdogs.com' >&2
+      echo 'The packages installed but will not load. Tell us your Linux: hello@riftdogs.com' >&2
       exit 1
     fi
   fi
@@ -156,8 +155,8 @@ install_packages() {
     echo 'Nothing was changed. Install them as root with your package manager, then run this again as yourself.' >&2
     exit 1
   fi
-  echo "Installing what Riftdogs needs from your distribution: ${packages[*]}"
-  echo 'This uses sudo, so it may ask for your password.'
+  echo "Installing what Riftdogs needs: ${packages[*]}"
+  echo 'This uses sudo and may ask for your password.'
   case "$family" in
     debian) sudo apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}" ;;
     fedora) sudo dnf install -y "${packages[@]}" ;;

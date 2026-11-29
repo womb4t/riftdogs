@@ -18,7 +18,7 @@ RESERVED_MESSAGE = "That name is taken by the ship's computer."
 # No pilot may pass for Riftdogs itself: a name is refused if it reads as "riftdog" anywhere once case, spaces,
 # hyphens, apostrophes and look-alike digits are taken out (Rift-Dogs, R1ftd0g, The Riftdog...).
 BRAND = 'riftdog'
-BRAND_MESSAGE = 'Riftdogs is the name of the game, not a pilot. Choose another.'
+BRAND_MESSAGE = 'Riftdogs is the game, not a pilot. Choose another.'
 _LOOKALIKE = str.maketrans('0134578l|!', 'oieastbiii')
 
 

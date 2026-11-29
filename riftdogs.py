@@ -39,7 +39,7 @@ import platforms
 import cockpit
 import secrets
 
-VERSION = '0.20.0'
+VERSION = '0.20.1'
 GAME_NAME = 'Riftdogs'   # the player-facing name; file, save and config names keep 'riftdogs' for now
 HOSTILITY_COOLDOWN_SECONDS = 30*60
 STATION_POLICE_CAPACITY = 6
@@ -142,28 +142,33 @@ def fuel_price_text(price):
     return f'{fuel_per_kl(price)} cr per 1,000 L'
 
 
+def crates(n):
+    """'1 crate', '32 crates': cargo as players read it. One crate is one tonne, the unit saves and the server keep."""
+    return f'{n:,} crate' if n == 1 else f'{n:,} crates'
+
+
 def hold_text(pilot):
-    """'Hold 32 t (4 × 8 t pods)': the hold's size and the pods that make it up."""
+    """'Hold 32 crates (4 × 8-crate pods)': the hold's size and the pods that make it up."""
     pod = EXTENDED_POD_TONNES if 'cargo' in pilot.equipment else POD_TONNES
-    return f'Hold {pilot.capacity} t ({POD_COUNT} × {pod} t pods)'
+    return f'Hold {crates(pilot.capacity)} ({POD_COUNT} × {pod}-crate pods)'
 
 
 # key, label, cost, minimum technology, effect
 EQUIPMENT = [
-    ('missile', 'Autonomous Guidance Missile (AGM)', 45, 2, f'Single-use weapon; maximum {NUMBER_WORDS[MAX_MISSILES]} aboard'),
-    ('cargo', 'Extended Cargo Pods', 450, 2, f'Upgrades the {NUMBER_WORDS[POD_COUNT]} cargo pods from {POD_TONNES} t to {EXTENDED_POD_TONNES} t ({BASE_HOLD} → {EXTENDED_HOLD} t)'),
+    ('missile', 'Autonomous Guidance Missile (AGM)', 45, 2, f'Single use; up to {NUMBER_WORDS[MAX_MISSILES]} aboard'),
+    ('cargo', 'Extended Cargo Pods', 450, 2, f'Upgrades the {NUMBER_WORDS[POD_COUNT]} cargo pods from {POD_TONNES} to {EXTENDED_POD_TONNES} crates ({BASE_HOLD} → {EXTENDED_HOLD} crates)'),
     ('beam', 'Energy laser', 1150, 5, 'Faster combat laser'),
-    ('scoops', 'External Collection System (ECS)', 480, 3, 'Collect ore fragments and skim the sun'),
-    ('mining', 'Asteroid Energy Weapon', 700, 4, 'Break asteroids into collectible ore'),
-    ('docking', 'Autopilot', 1250, 7, 'D engages the Autopilot: flies you in from anywhere in a system and docks.'),
+    ('scoops', 'External Collection System (ECS)', 480, 3, 'Scoop ore; skim the sun for fuel'),
+    ('mining', 'Asteroid Energy Weapon', 700, 4, 'Cuts asteroids into ore'),
+    ('docking', 'Autopilot', 1250, 7, 'D: flies you in and docks, from anywhere in a system'),
     ('energy', 'Shield generator', 1700, 6, 'Doubles shield regeneration'),
     ('military', 'High Energy Combat Weapon', 5200, 9, 'High damage, rapid fire'),
-    ('mine', 'Proximity mine', 75, 4, 'L lays one; 1.5 second arming delay; keep clear'),
+    ('mine', 'Proximity mine', 75, 4, 'L lays one; arms in 1.5s'),
     ('jammer', 'Signal jammer', 600, 3, 'Z disrupts targeting for 8s; 20s cooldown'),
     ('cloak', 'Phase cloak', 3000, 11, 'K toggles concealment; consumes fuel'),
-    ('dsc', 'DSC comms console', 450, 3, 'Ctrl+5 comms page, Distress tab: alerts with identity, nature and position; acknowledge to track'),
-    ('rear', 'Rear laser mount', 600, 4, 'Comes with a burst laser; in rear view (F), V mounts any laser you own'),
-    ('lrscan', 'Long-range scanner', 900, 6, 'Ctrl+L or RNG: radar out to 25 km; finds distress calls (DSC names them)'),
+    ('dsc', 'DSC comms console', 450, 3, 'Distress alerts with identity and position (Ctrl+5, Distress tab)'),
+    ('rear', 'Rear laser mount', 600, 4, 'Includes a burst laser; in rear view (F), V swaps lasers'),
+    ('lrscan', 'Long-range scanner', 900, 6, 'Ctrl+L: radar to 25 km; finds distress calls'),
 ]
 RESALE = 0.5   # outfitters buy kit back at half its new price
 LAWLESS = ('Lawless','Wartorn')
@@ -198,9 +203,9 @@ HAIL_ASKS = (50, 120, 250)
 DAMAGE_FAULTS = {'scanner': 60, 'guidance': 50, 'bearing': 45, 'laser': 30}
 FAULT_LABELS = {'scanner': 'SCANNER FAULT', 'guidance': 'GUIDANCE OFFLINE', 'bearing': 'BEARING OFFLINE', 'laser': 'LASER MALFUNCTIONING'}
 GUIDANCE_DOWN = {   # why Y guidance is offline: the message when Y is pressed (or guidance drops out)
-    'damage': 'GUIDANCE OFFLINE: damage. Fly her in by hand; repairs at a station fix it.',
-    'wear': 'GUIDANCE OFFLINE: overdue a service. Fly her in by hand; a station service fixes it.',
-    'flare': 'GUIDANCE OFFLINE: solar flare. Fly her in by hand until it passes.'}
+    'damage': 'GUIDANCE OFFLINE: damage. Fly by hand; station repairs fix it.',
+    'wear': 'GUIDANCE OFFLINE: service overdue. Fly by hand.',
+    'flare': 'GUIDANCE OFFLINE: solar flare. Fly by hand.'}
 UP, DOWN, LEFT, RIGHT = 1073741906, 1073741905, 1073741904, 1073741903
 F11, TAB = 1073741892, 9
 
@@ -423,24 +428,24 @@ def report_averages(ledgers, today=None):
 def report_verdict(bucket, average=None):
     """How the commander is doing, in at most three short sentences."""
     m = ledger_metrics(bucket)
-    if m['hours'] < .05: return ['Not enough play recorded in this period yet.']
+    if m['hours'] < .05: return ['Not enough play this period yet.']
     lines = []
     income = sum(max(0,bucket.get(k,0)) for k in ('trade','bounty','jobs'))
     worst = min(('destroyed','fines','rescue'),key=lambda k: bucket.get(k,0))
     if m['losses'] > 0 and m['losses'] >= .3*max(1,income):
         lost = -bucket.get(worst,0)
-        lines.append({'destroyed':f'Losing your ship cost {lost:,.0f} cr: that is where your money went. Bank spare credits before launching and avoid fights with a full hold.',
-                      'fines':f'Fines and seizures cost {lost:,.0f} cr. Pay attention to customs and police before you carry contraband.',
-                      'rescue':f'Rescue fees cost {lost:,.0f} cr. Carry enough fuel and keep the hull serviced.'}[worst])
+        lines.append({'destroyed':f'Losing your ship cost {lost:,.0f} cr. Bank spare credits before launch; avoid fights with a full hold.',
+                      'fines':f'Fines and seizures cost {lost:,.0f} cr. Mind customs and police with contraband.',
+                      'rescue':f'Rescue fees cost {lost:,.0f} cr. Carry fuel; service the hull.'}[worst])
     if m['trade_trip'] is not None and bucket.get('trips',0) >= 2 and m['trade_trip'] < 150:
-        lines.append(f'Your trading makes {m["trade_trip"]:,.0f} cr a trip. Higher value goods such as Computers, Medicine and Machinery earn far more per tonne.')
+        lines.append(f'Your trading makes {m["trade_trip"]:,.0f} cr a trip. Higher value goods such as Computers, Medicine and Machinery earn far more per crate.')
     avg = (average or {}).get('net_hr')
     if avg is not None and m['net_hr'] is not None:
         if avg > 0 and m['net_hr'] >= avg*1.1: lines.append(f'You earn {m["net_hr"]:,.0f} cr an hour, {round((m["net_hr"]/avg-1)*100)}% more than the average skipper.')
         elif m['net_hr'] < avg*.9:
             mine = f'You earn {m["net_hr"]:,.0f} cr an hour' if m['net_hr'] >= 0 else f'You are losing {-m["net_hr"]:,.0f} cr an hour'
             lines.append(f'{mine}; the average skipper earns {avg:,.0f} cr.')
-        else: lines.append(f'You earn {m["net_hr"]:,.0f} cr an hour, about the same as the average skipper.')
+        else: lines.append(f'You earn {m["net_hr"]:,.0f} cr an hour, about average.')
     elif not lines: lines.append(f'Steady: {m["net_hr"]:+,.0f} cr an hour after costs and losses.' if m['net_hr'] is not None else 'Steady progress.')
     return lines[:3]
 
@@ -791,7 +796,7 @@ class Pilot:
             if stock[good] <= 0: return 'Station has no stock.'
             if sum(self.cargo) >= self.capacity: return 'Cargo hold full.'
             dirty = min(self.crymto,value) if good in ILLEGAL or self.crymto_accepted else 0
-            if self.credits < value-dirty: return 'Insufficient funds.' if self.crymto_accepted or good in ILLEGAL else 'Insufficient funds (Lawless and Wartorn ports take Crymto for anything; contraband takes it everywhere).'
+            if self.credits < value-dirty: return 'Insufficient funds.' if self.crymto_accepted or good in ILLEGAL else 'Insufficient funds (Lawless and Wartorn ports take Crymto for anything; contraband takes it anywhere).'
             self.crymto -= dirty
             self.credits -= value-dirty
             if self.cargo[good] == 0: self.cargo_paid[good] = 0
@@ -816,10 +821,10 @@ class Pilot:
             self.cargo[good] -= 1
             stock[good] += 1
         unit = ('Crymto' if dirty == value else 'Crymto / credits' if dirty else 'cr') if buy else ('Crymto' if good in ILLEGAL and not clean_deal else 'cr')
-        result = f'{"Bought" if buy else "Sold"} 1 t {GOODS[good]} for {value} {unit}.'
+        result = f'{"Bought" if buy else "Sold"} 1 crate {GOODS[good]} for {value} {unit}.'
         if not buy and bonus: result += f' Includes {bonus} cr Newcomer Charter bonus.'
         if not buy and rank != self.rank and self.rank == dict(RANKS)[CHARTER_RANK]:
-            result = 'Promoted to Operator: the Newcomer Charter ends. Corvant and Velmora pay most for high-tech goods.'
+            result = 'Promoted to Operator: the Newcomer Charter ends. Corvant and Velmora pay most for high tech.'
         return result
 
     def add_cargo(self, good, n=1, paid=0):
@@ -880,8 +885,8 @@ class Pilot:
         else: self.equipment.append(key)
         if key in LASERS:
             self.laser = key
-            if 'rear' in self.equipment: return label+' fitted to the front mount. In rear view (F), V moves it to the rear mount.'
-            return label+' fitted. Burst laser kept: V switches; a rear mount fits it behind you.'+self.paid_note(dirty)
+            if 'rear' in self.equipment: return label+' fitted at the front. In rear view (F), V moves it to the rear.'
+            return label+' fitted. Burst laser kept: V switches.'+self.paid_note(dirty)
         return label + ' fitted.'+self.paid_note(dirty)
 
     @property
@@ -919,7 +924,7 @@ class Pilot:
             else: self.mines -= 1
         else:
             if key not in self.equipment: return f'{label} is not fitted.'
-            if key == 'cargo' and sum(self.cargo) > BASE_HOLD: return f'Unload to {BASE_HOLD} t or less before removing the extended cargo pods ({sum(self.cargo)} t aboard).'
+            if key == 'cargo' and sum(self.cargo) > BASE_HOLD: return f'Unload to {crates(BASE_HOLD)} or fewer before removing the extended cargo pods ({crates(sum(self.cargo))} aboard).'
             self.equipment.remove(key)
             if self.laser == key: self.laser = 'pulse'
             if key == 'rear' or self.rear_laser == key: self.rear_laser = 'pulse'
@@ -952,7 +957,7 @@ class Pilot:
         # A short wallet still buys whole units, so a broke pilot can always limp to the next job.
         price = fuel_price(self.system)
         units = min(int(TANK-self.fuel),int(self.funds())//price)
-        if units <= 0: return f'Fuel costs {fuel_price_text(price)} here, sold by the {litres(1)}. Sell cargo or take a station job.'
+        if units <= 0: return f'Fuel: {fuel_price_text(price)}, sold by the {litres(1)}. Sell cargo or take a station job.'
         self.spend(units*price,'Fuel')
         self.book('running',-units*price)
         self.fuel = round(self.fuel+units,5)
@@ -972,7 +977,7 @@ class Pilot:
         self.hull = 100
         self.maintenance = 0.
         self.flights_since_service = 0
-        return f'Hull and maintenance serviced: {cost} cr. Fuel sold separately (F).'+self.paid_note(dirty)
+        return f'Serviced: {cost} cr. Fuel is separate (F).'+self.paid_note(dirty)
 
     def save(self):
         SAVE.parent.mkdir(parents=True, exist_ok=True)
@@ -1490,7 +1495,7 @@ class Game:
         self.alarm = self.alarm_silenced = None
         self.alarm_sound = load_prefs()['alarm_sound']   # this computer's setting, not the save's
         self.enemy_shot = None
-        self.message = 'Welcome back, Skipper.' if loaded else 'Welcome, Skipper. 9 manual; U ship outfitting.'
+        self.message = 'Welcome back, Skipper.' if loaded else 'Welcome, Skipper. 9 Help, U outfitting.'
         if loaded and self.p.edited: self.message = EDITED_NOTICE
         self.view_labels = []
         self.stars = [[random.uniform(-1000,1000),random.uniform(-650,650),random.uniform(-1800,1800)] for _ in range(180)]
@@ -1626,7 +1631,7 @@ class Game:
         self.scoop_progress = 0.
         self.sun = [1200.,-500.,3500.]
         self.ship_collision_cooldown = 0.
-        self.message = 'Approach slowly. LEFT/RIGHT roll to match the rotating slot. 9 manual.'
+        self.message = 'Go slow. LEFT/RIGHT roll to match the slot.'
         if departure:
             self.herbert_ring()   # off before his call: he calls now, so this trip is the guided one
             self.herbert_report_sales()
@@ -1769,9 +1774,9 @@ class Game:
                         self.rescue['offers'] = [dict(name='Unattended recovery',percent=50,counters=2)]
                         self.rescue['selected'] = 0
                     self.accept_rescue()
-                    self.message = 'Prolonged unattended drift: emergency salvage recovery applied.'
-            elif self.mode == 'dead': self.message = 'Your ship was destroyed while unattended. Bank and stored cargo remain.'
-            elif elapsed >= 1 and mode != 'market': self.message = f'Rejoined your ship after {int(elapsed)} unattended seconds.'
+                    self.message = 'Drifted too long: salvage recovery applied.'
+            elif self.mode == 'dead': self.message = 'Ship destroyed while you were away. Bank and stored cargo kept.'
+            elif elapsed >= 1 and mode != 'market': self.message = f'Back after {int(elapsed)}s away.'
             if jump_cancelled: self.message = (self.message+' ' if self.message else '')+'Autopilot off: jump cancelled.'
             self._restoring = False
             self.checkpoint()
@@ -1781,7 +1786,7 @@ class Game:
             self.mode = 'dead' if self.p.hull <= 0 else 'flight'
             self.broken_down = True
             self.speed = 0
-            self.message = 'Session recovery needs assistance. Progress retained; use Ctrl+E distress. '+str(error)[:45]
+            self.message = 'Recovery failed; progress kept. Ctrl+E distress. '+str(error)[:45]
 
     def threat(self):
         """What the alarm is sounding for in flight, most urgent first (None: all clear)."""
@@ -1807,7 +1812,7 @@ class Game:
     def toggle_alarm_sound(self):
         self.alarm_sound = not self.alarm_sound
         save_prefs(dict(load_prefs(),alarm_sound=self.alarm_sound))
-        self.message = 'Alarm sound on.' if self.alarm_sound else 'Alarm sound off. Warnings still show on screen.'
+        self.message = 'Alarm sound on.' if self.alarm_sound else 'Alarm sound off; warnings still show.'
 
     def silence_alarm(self):
         if not getattr(self,'alarm',None): return
@@ -1815,7 +1820,7 @@ class Game:
         fight = {'UNDER FIRE','HOSTILE SHIP','HOSTILE POLICE','TAKING DAMAGE'}
         self.alarm_silenced = (self.alarm_silenced or set()) | ({self.alarm} | (fight if self.alarm in fight else set()))
         self.alarm = None
-        self.message = 'Alarm silenced. It sounds again if a new danger appears.'
+        self.message = 'Alarm silenced until a new danger.'
 
     def update(self,dt):
         before = self.mode
@@ -1844,8 +1849,8 @@ class Game:
         if flare != self.flare_active:
             self.flare_active = flare
             if self.mode != 'intro':
-                self.message = ('SOLAR FLARE: deep-space comms blacked out. Remote prices and the skipper relay are down.' if flare
-                                else 'Solar flare over. Deep-space comms restored.')
+                self.message = ('SOLAR FLARE: deep-space comms down. No remote prices or relay.' if flare
+                                else 'Solar flare over: comms restored.')
         self.update_job(dt)
         if self.enemy_shot:
             self.enemy_shot['remaining'] -= dt
@@ -1885,11 +1890,11 @@ class Game:
         from save_sync import atomic,canonical
         try: atomic(SAVE,canonical(save))
         except (OSError,ValueError):
-            self.message = 'The server sent a save this game could not store.'
+            self.message = 'Could not store the server\'s save.'
             return False
         fresh = Pilot()
         if not fresh.load():
-            self.message = 'The server sent a save this game could not read.'
+            self.message = 'Could not read the server\'s save.'
             return False
         self.end_check_flight('aborted',say=False)
         self.p.__dict__.update(vars(fresh))
@@ -1933,7 +1938,7 @@ class Game:
         if tutor is None or tutor.state is not self.p.herbert: tutor = self._tutor = herbert.Tutor(self.p.herbert)
         return tutor
 
-    PLAIN_DOCKED = 'Docked. 2 VMS for ship services; 3 Money; 1 Nav.'
+    PLAIN_DOCKED = 'Docked. 2 VMS, 3 Money, 1 Nav.'
 
     def herbert_say(self, lines, message_line=True, asked=False):
         """His lines go to the comms log as direct messages. The newest also goes on the message line unless that holds
@@ -2256,7 +2261,7 @@ class Game:
         """Docked only: book Varga's check flight, or she says why not (a skill still to show, the wait before a
         retake). Booking counts as the attempt (saved now), so quitting mid-test still means the 30-minute wait."""
         if self.session_mode() != 'market' or self.p.deep_space:
-            self.message = 'Book the check flight while docked.'
+            self.message = 'Book the check flight docked.'
             return
         if self.check_flight:
             self.message = 'Your check flight is under way.'
@@ -2566,15 +2571,15 @@ class Game:
     def licence_booking(self):
         """(bookable, the line to show) for the check flight on the licence screen."""
         rec = self.p.licence
-        if not self.licence_online() and not rec['passed']: return False,'The Trade Dog Licence is issued to online pilots.'
+        if not self.licence_online() and not rec['passed']: return False,'Trade Dog Licence: online pilots only.'
         if rec['passed']:
             at = rec['check']['at'] if rec['check'] else None
-            if rec['number'] is None: return False,'Check flight passed. Registering with the STA.'
+            if rec['number'] is None: return False,'Check flight passed. Registering…'
             return False,'Check flight passed'+(f' {licence.sta_date(at)}.' if at is not None else '.')
         if self.check_flight: return False,'Your check flight is under way.'
         ok,reason = licence.can_book(rec,time.time())
         if not ok: return False,reason
-        if self.session_mode() != 'market' or self.p.deep_space: return False,'Book the check flight while docked.'
+        if self.session_mode() != 'market' or self.p.deep_space: return False,'Book the check flight docked.'
         return True,'Book check flight  B'
 
     def licence_book(self):
@@ -2757,7 +2762,7 @@ class Game:
         if error is not None:
             # Unreachable: the pass stays held in the save, and the sync asks again (later this session or the next).
             self.licence_synced,self.licence_retry_at = False,time.monotonic()+self.LICENCE_RETRY
-            if action == 'issue': self.message = "The STA can't be reached. Your pass is kept; it is registered when you reconnect."
+            if action == 'issue': self.message = "STA unreachable. Pass kept; registered when you reconnect."
             return
         reply = job['reply']
         try:
@@ -2768,7 +2773,7 @@ class Game:
             public = licence.clean_public(public)
             if public is None or any(type(v) is not bool for v in public.values()): raise ValueError('public')
         except (KeyError,TypeError,ValueError):
-            self.message = "The STA's reply couldn't be read. Your pass is kept."
+            self.message = "STA reply unreadable. Pass kept."
             return
         self._licence_founder = reply.get('founder') is True   # this session only: never in the save's record
         fields = dict(number=number,issued=float(issued),stars=stars)
@@ -2883,7 +2888,7 @@ class Game:
         for notice in client.take_new_notices():
             important = bool(notice.get('important'))
             self.comms.local('RIFTDOGS',notice['text'],priority='urgency' if important else 'routine')
-            if important: self.message = 'Message from Riftdogs: press 5 to read.'
+            if important: self.message = 'Message from Riftdogs: 5 reads.'
 
     def update_shared_presence(self):
         presence = getattr(self,'presence',None)
@@ -3043,7 +3048,7 @@ class Game:
                 if self.disabled_ship['hull'] <= 0:
                     if self.ship_target is obj: self.ship_target = None
                     self.disabled_ship = None
-            self.message = 'SHIP COLLISION! Both ships damaged; reverse and clear the hull.'
+            self.message = 'SHIP COLLISION! Both damaged; reverse clear.'
             return
 
     def draw_alert(self):
@@ -3062,11 +3067,11 @@ class Game:
     def bank_transfer(self,deposit):
         amount = self.p.credits if deposit else self.p.bank_balance
         if self.bank_amount is not None: amount = min(amount,self.bank_amount)
-        if amount <= 0: self.message = 'No credits available for that transfer.'; return
+        if amount <= 0: self.message = 'No credits to transfer.'; return
         self.p.credits += -amount if deposit else amount
         self.p.bank_balance += amount if deposit else -amount
         self.p.log_money('out' if deposit else 'in','Bank deposit' if deposit else 'Bank withdrawal',amount)
-        self.message = f'{amount:.2f} credits '+('deposited. Bank funds are off-ship.' if deposit else 'withdrawn to ship wallet.')
+        self.message = f'{amount:.2f} credits '+('deposited.' if deposit else 'withdrawn.')
         self.save()
 
     def choose_bank_amount(self, amount):
@@ -3075,9 +3080,9 @@ class Game:
     def set_custom_bank_amount(self):
         amount = int(self.bank_custom or 0)
         self.bank_custom = None
-        if amount <= 0: self.message = 'Enter an amount of at least 1 credit.'; return
+        if amount <= 0: self.message = 'Minimum 1 credit.'; return
         self.bank_amount = amount
-        self.message = f'Transfer amount set to {amount} cr. D deposits, W withdraws.'
+        self.message = f'Amount {amount} cr. D deposit, W withdraw.'
 
     def storage_capacity(self):
         bay = self.p.storage[self.p.system]
@@ -3085,32 +3090,32 @@ class Game:
 
     def buy_storage(self,rent):
         bay = self.p.storage[self.p.system]
-        if bay['owned']: self.message = 'You already own this station bay.'; return
+        if bay['owned']: self.message = 'You own this bay.'; return
         cost = 50 if rent else 750
         if self.p.spend(cost,'Bay rental' if rent else 'Bay purchase') is None: self.message = f'Bay {"rental" if rent else "purchase"} costs {cost} cr.'; return
         self.p.book('running',-cost)
         if rent: bay['rented_until'] = max(time.time(),bay['rented_until'])+7*86400
         else: bay['owned'] = True
-        self.message = '40-tonne bay rented for seven real days.' if rent else '100-tonne station bay purchased.'
+        self.message = '40-crate bay rented for seven real days.' if rent else '100-crate station bay purchased.'
         self.save()
 
     def transfer_storage(self,store):
         bay = self.p.storage[self.p.system]
         index = self.selected
         if store:
-            if sum(bay['cargo']) >= self.storage_capacity(): self.message = 'Bay unavailable/full. Rent, renew or buy capacity.'; return
+            if sum(bay['cargo']) >= self.storage_capacity(): self.message = 'Bay full or expired. Rent, renew or buy.'; return
             if self.p.cargo[index] <= 0: self.message = 'None aboard to store.'; return
             if bay['cargo'][index] == 0: bay['paid'][index] = 0
             bay['paid'][index] += self.p.remove_cargo(index)
             bay['cargo'][index] += 1
         else:
-            if bay['cargo'][index] <= 0: self.message = 'None in this station bay.'; return
+            if bay['cargo'][index] <= 0: self.message = 'None in this bay.'; return
             if sum(self.p.cargo) >= self.p.capacity: self.message = 'Ship hold full.'; return
             share = bay['paid'][index] if bay['cargo'][index] == 1 else bay['paid'][index]//bay['cargo'][index]
             bay['cargo'][index] -= 1
             bay['paid'][index] = 0 if bay['cargo'][index] == 0 else bay['paid'][index]-share
             self.p.add_cargo(index,1,share)
-        self.message = f'1 tonne {GOODS[index]} '+('stored at '+SYSTEMS[self.p.system][0]+'.' if store else 'retrieved to ship.')
+        self.message = f'1 crate {GOODS[index]} '+('stored at '+SYSTEMS[self.p.system][0]+'.' if store else 'retrieved to ship.')
         self.save()
 
     def recover_destroyed_pilot(self):
@@ -3135,7 +3140,7 @@ class Game:
         self.arrive(coordinates(destination),destination)
         self.dock_clearance = 120
         self.dock(tell_herbert=False)   # a replacement ship is not a trip
-        self.message = f'Replacement starter ship recovered. Bank fee {fee:.2f} cr; station cargo preserved.'
+        self.message = f'New starter ship. Bank fee {fee:.2f} cr; stored cargo kept.'
         self.herbert_resync()
 
     def draw_bank(self):
@@ -3154,9 +3159,9 @@ class Game:
             d.text(720,420,'Type an amount, then ENTER.')
         else: d.text(720,215,'Transfer: '+('ALL' if self.bank_amount is None else str(self.bank_amount))+' cr')
         d.text(35,490,'Bay: '+('OWNED' if bay['owned'] else 'RENTED' if self.storage_capacity() else 'NONE / RENT EXPIRED'))
-        d.text(35,530,f'Stored {sum(bay["cargo"])}/{self.storage_capacity()} t. Rent 40t: 50 cr / 7 real days. Buy 100t: 750 cr.')
-        d.text(35,570,'Expired rentals retain cargo; retrieval is allowed, new deposits require renewal.')
-        d.text(35,608,'Bank money and station cargo stay off-ship during salvage or ship destruction.')
+        d.text(35,530,f'Stored {sum(bay["cargo"])}/{crates(self.storage_capacity())}. Rent 40 crates: 50 cr / 7 real days. Buy 100 crates: 750 cr.')
+        d.text(35,570,'Expired rentals keep cargo: retrieve only, renew to store.')
+        d.text(35,608,'Bank and bay are safe if your ship is lost.')
 
     def launch_warnings(self):
         warnings = []
@@ -3167,9 +3172,9 @@ class Game:
             warnings.append(f'Insufficient fuel reserve: aboard {litres(self.p.fuel)}; planned trip {litres(required)}.')
         if w:
             system = w['system']
-            if system is None: warnings.append('Destination is deep space: no station, landing or services.')
+            if system is None: warnings.append('Destination is deep space: no station.')
             elif self.station_hostilities[system] and self.station_overwhelmed(system):
-                warnings.append(f'{SYSTEMS[system][0]} is hostile: docking possible, but station lasers may attack.')
+                warnings.append(f'{SYSTEMS[system][0]} is hostile: station lasers may fire.')
             elif self.arrest_pending(system):
                 reason = 'station hostility' if self.station_hostilities[system] else f'wanted status / {self.p.fine} cr fines'
                 warnings.append(f'{SYSTEMS[system][0]} will ARREST you on docking: {reason}.')
@@ -3181,14 +3186,14 @@ class Game:
     def request_launch(self):
         self.herbert_ring()
         if self.p.fine and PROFILES[self.p.system][0] not in ('Lawless','Wartorn'):
-            self.message = f'STATION CONTROL: launch clearance withheld until your {self.p.fine} cr fine is paid: 3 Money, then F Pay fines.'; self.radio('STATION CONTROL','safety')
+            self.message = f'STATION CONTROL: no launch until your {self.p.fine} cr fine is paid (3, F).'; self.radio('STATION CONTROL','safety')
             return
         if self.launch_warnings():
             self.launch_return = self.mode
             self.mode = 'launch_warning'
             self.keys.clear()
             self.alert = None
-            self.message = 'Departure warning. Check destination access and fuel; Cancel stays docked.'
+            self.message = 'Departure warning. Check fuel and destination.'
         else: self.request_departure()
 
     def salvage_terms(self, percent):
@@ -3208,11 +3213,11 @@ class Game:
     def open_distress(self):
         if self.mode not in ('flight','cruise'): return
         if self.rescue_cooldown > 0:
-            self.message = f'Rescue channel cooling down: {math.ceil(self.rescue_cooldown)}s. Try 6 again shortly.'
+            self.message = f'Rescue channel cooling down: {math.ceil(self.rescue_cooldown)}s.'
             return
         if self.mode == 'cruise':
             self.arrive(self.p.position,None)
-            self.message = 'Cruise stopped for distress transmission.'
+            self.message = 'Cruise stopped for distress call.'
         covered = not self.p.deep_space and self.station_allows() and math.sqrt(sum(v*v for v in self.station)) <= 5000
         destination = self.p.system if covered else min((i for i in range(8) if self.station_allows(i)),key=lambda i:galactic_distance(self.p.position,coordinates(i)))
         if covered:
@@ -3227,11 +3232,11 @@ class Game:
         self.jump_charge = None
         self.keys.clear()
         self.mode = 'distress'
-        self.message = 'Distress call answered. Review the salvage claim before accepting.'
+        self.message = 'Distress call answered. Check the claim.'
 
     def negotiate_rescue(self):
         if not self.rescue or self.rescue['covered']:
-            self.message = 'The Recovery Accord rate is fixed at 25%.'
+            self.message = 'Recovery Accord rate: fixed 25%.'
             return
         offer = self.rescue['offers'][self.rescue['selected']]
         if offer['counters'] >= 2:
@@ -3258,7 +3263,7 @@ class Game:
         self.p.hull = max(25,self.p.hull)
         self.dock_clearance = 120
         self.dock()
-        self.message = f'Rescued to {SYSTEMS[self.p.system][0]}. Salvage: {fee["credits"]:.2f} cr + {fee["tonnes"]}t. Fuel full; saved.'
+        self.message = f'Rescued to {SYSTEMS[self.p.system][0]}. Salvage: {fee["credits"]:.2f} cr + {crates(fee["tonnes"])}. Fuel full; saved.'
         self.herbert_resync()
 
     def draw_launch_warning(self):
@@ -3267,10 +3272,9 @@ class Game:
         lines = []
         for warning in self.launch_warnings(): lines.extend(textwrap.wrap(warning,85))
         lines += ['',f'Full fuel refill: {p.fuel_cost()} cr. Wallet: {p.credits:.2f} cr.',
-                  'A docking refusal remains even if you have enough fuel.',
-                  'Cancel to pay fines, choose an accepting port, or change your course.',
-                  '', 'F buys fuel. L requests launch despite these warnings.',
-                  'Cancel stays docked. 1 opens the map. ESC saves and closes.']
+                  'Fuel does not lift a docking refusal.',
+                  '', 'F buy fuel. L launch anyway.',
+                  'Cancel stays docked. 1 map. ESC saves and closes.']
         for i,line in enumerate(lines): d.text(45,155+i*35,line,RED if i < len(self.launch_warnings()) else GREEN)
 
     def draw_distress(self):
@@ -3282,17 +3286,17 @@ class Game:
             d.text(40,175+i*38,f'{">" if i == contract["selected"] else " "} {offer["name"]}: {offer["percent"]}% of credits AND cargo',GOLD if i == contract['selected'] else GREEN)
         offer = contract['offers'][contract['selected']]
         fee = self.salvage_terms(offer['percent'])
-        d.text(40,315,f'Exact claim: {fee["credits"]:.2f} cr + {fee["tonnes"]} tonnes.',GOLD)
-        goods = ', '.join(f'{n}t {GOODS[i]}' for i,n in enumerate(fee['cargo']) if n)
+        d.text(40,315,f'Exact claim: {fee["credits"]:.2f} cr + {crates(fee["tonnes"])}.',GOLD)
+        goods = ', '.join(f'{crates(n)} {GOODS[i]}' for i,n in enumerate(fee['cargo']) if n)
         if goods:
             for i in range(0,len(goods),86): d.text(40,355+(i//86)*27,goods[i:i+86])
-        else: d.text(40,355,'No cargo to claim. Zero assets do not prevent rescue.')
+        else: d.text(40,355,'No cargo to claim. Rescue still comes.')
         d.text(40,440,'Tow destination: '+SYSTEMS[contract['destination']][0])
-        d.text(40,478,'Includes full fuel refill and emergency hull stabilisation to 25%.')
-        d.text(40,516,'Equipment is preserved. Customs still apply on station arrival.')
-        d.text(40,570,'UP/DOWN choose rescuer. A accepts the displayed claim.')
-        d.text(40,608,'N counters (twice per private offer). R refuses with no payment. ESC saves and closes.')
-        d.text(40,650,'Settlement and docking save progress. Calls have a 60s cooldown.')
+        d.text(40,478,'Includes full fuel and hull patched to 25%.')
+        d.text(40,516,'Equipment kept. Customs still apply.')
+        d.text(40,570,'UP/DOWN choose. A accept.')
+        d.text(40,608,'N counter (twice, private offers). R refuse, no payment. ESC saves and closes.')
+        d.text(40,650,'Calls have a 60s cooldown.')
 
     def station_overwhelmed(self, system=None):
         system = self.p.system if system is None else system
@@ -3310,7 +3314,7 @@ class Game:
                 self.station_hostile_until[system] = 0.
                 if system == self.p.system and self.enemy_kind == 'police' and self.enemy_police_system == system:
                     self.enemy = self.enemy_model = self.enemy_facing = self.enemy_up = self.ship_target = self.enemy_police_system = None
-                self.message = SYSTEMS[system][0]+': station hostility has cooled. Outstanding fines still apply.'
+                self.message = SYSTEMS[system][0]+': station no longer hostile. Fines still apply.'
 
     def hostility_label(self, system):
         self.refresh_station_hostility()
@@ -3428,8 +3432,8 @@ class Game:
             self.poll_registry()
 
     # ---------- the STA registry (VMS, then N): docked and online, a rename is 500 cr cash, once a week ----------
-    REGISTRY_OFFLINE = 'Names are registered online. Offline, use Menu, then Skipper name.'
-    REGISTRY_DOCK = 'Dock at a station to register a name.'
+    REGISTRY_OFFLINE = 'Names register online. Offline: Menu, Skipper name.'
+    REGISTRY_DOCK = 'Dock to register a name.'
 
     def registry_online(self):
         return getattr(self,'remote_save',None) is not None and self.session_mode() == 'market' and not self.p.deep_space
@@ -3497,7 +3501,7 @@ class Game:
             request = self.rename_request = dict(name=name,request_id=secrets.token_hex(16))
         elif name != request['name']:
             self.registry_text = request['name']
-            self.message = f"Finishing your rename to {request['name']} first. ENTER again sends it."
+            self.message = f"Finishing rename to {request['name']} first. ENTER sends it."
             return
         self.start_rename(request)
 
@@ -3520,7 +3524,7 @@ class Game:
             if not job['retried'] and request is not None and self.registry_online():
                 self.start_rename(request,retried=True)
                 return
-            self.message = "The station's records changed. Try again. You won't be charged twice."
+            self.message = "Records changed. Try again; no double charge."
             return
         # No clear answer. If the server had settled, call() has fetched its save: adopt it, then ask again with
         # the same request id, which replays a rename that landed rather than charging again.
@@ -3528,7 +3532,7 @@ class Game:
         if not job['retried'] and request is not None and self.registry_online():
             self.start_rename(request,retried=True)
             return
-        self.message = "No clear answer from the STA registry. ENTER again retries; you won't be charged twice."
+        self.message = "No answer from the STA registry. ENTER retries; you won't be charged twice."
 
     def mirror_rename(self, job):
         """Apply the rename exactly as the server settled it (the fee, under 'STA registry', at the server's time)
@@ -3573,12 +3577,12 @@ class Game:
         self.text_cursor(45,400,self.registry_text)
         d.text(45,505,f'Up to {names.MAX_LEN} letters, numbers, spaces, - or \'.')
         if card is not None and not self.online_named():
-            d.text(45,540,'Register name (free): ENTER. Your first name is free.')
+            d.text(45,540,'ENTER registers it. First name free.')
         else:
-            d.text(45,540,f'Register name, {names.RENAME_FEE} cr: ENTER. Paid from cash, once a week.')
+            d.text(45,540,f'ENTER renames: {names.RENAME_FEE} cr cash, once a week.')
             soon = self.next_rename_at()
             if soon is not None: d.text(45,575,f'Next rename from {licence.sta_date(soon)}',GOLD)
-        d.text(45,615,'Back returns to the VMS. ESC saves and closes.')
+        d.text(45,615,'Back: VMS. ESC saves and closes.')
 
     def station_allows(self, system=None):
         self.refresh_station_hostility()
@@ -3618,14 +3622,14 @@ class Game:
         self.p.station_police_defeated[system] = 0
         self.enemy = self.enemy_model = self.enemy_facing = self.enemy_up = self.ship_target = self.enemy_police_system = None
         self.surrendering = False
-        settled = f'{paid+from_bank} cr fines collected'+(f', {unpaid} cr unpaid' if unpaid else '')+(f', {seized}t contraband seized' if seized else '')
+        settled = f'{paid+from_bank} cr fines collected'+(f', {unpaid} cr unpaid' if unpaid else '')+(f', {crates(seized)} of contraband seized' if seized else '')
         if not days:
             self.mode = 'market'
             self.message = f'ARRESTED on docking: {settled}. Released with a caution.'
         else:
             self.p.prison = dict(system=system,days=days,start=now,release_at=now+days*PRISON_DAY_SECONDS,bribe_day=-1,work_day=-1)
             self.mode = 'prison'
-            self.message = f'ARRESTED: {settled}. Sentenced to {days} day{"s" if days > 1 else ""} in the station cells.'
+            self.message = f'ARRESTED: {settled}. {days} day{"s" if days > 1 else ""} in the cells.'
         self.checkpoint()
 
     def prison_day(self):
@@ -3635,24 +3639,24 @@ class Game:
         if self.p.prison and time.time() >= self.p.prison['release_at']:
             self.p.prison = None
             self.mode = 'market'
-            self.message = 'Sentence served. Released with a clean record at this station.'
+            self.message = 'Sentence served. Clean record here.'
             self.checkpoint()
 
     def prison_work(self):
         j = self.p.prison
         if j['work_day'] == self.prison_day():
-            self.message = 'You have already worked a shift today. Next shift tomorrow.'
+            self.message = 'Already worked today. Next shift tomorrow.'
             return
         j['work_day'] = self.prison_day()
         j['release_at'] = max(time.time(),j['release_at']-PRISON_WORK_SECONDS)
-        self.message = 'Work shift done in the station foundry: 30 minutes off your sentence.'
+        self.message = 'Shift done: 30 minutes off your sentence.'
         self.checkpoint()
         self.update_prison()
 
     def prison_bribe(self):
         j = self.p.prison
         if j['bribe_day'] == self.prison_day():
-            self.message = 'The guards will not risk another deal today.'
+            self.message = 'No more deals today.'
             return
         if self.p.credits >= PRISON_BRIBE: self.p.credits -= PRISON_BRIBE; self.p.book('fines',-PRISON_BRIBE); paid = f'{PRISON_BRIBE} cr'; self.p.log_money('out','Prison bribe',PRISON_BRIBE)
         elif self.p.crymto >= PRISON_BRIBE: self.p.crymto -= PRISON_BRIBE; paid = f'{PRISON_BRIBE} Crymto'; self.p.log_money('out','Prison bribe',PRISON_BRIBE,'CYM')
@@ -3661,7 +3665,7 @@ class Game:
             return
         j['bribe_day'] = self.prison_day()
         if random.random() >= .1:
-            self.message = f'The guard pocketed {paid} and looked the other way... from the wrong door. Still locked up.'
+            self.message = f'The guard took {paid}. Still locked up.'
             self.checkpoint()
             return
         self.p.prison = None
@@ -3669,41 +3673,41 @@ class Game:
         self.p.fine += 500
         self.request_departure()
         self.station_hostile('Prisoner escape in progress.')
-        self.message = f'ESCAPE! {paid} bought an open hangar door. Launch now: the station is hostile and your fine is {self.p.fine} cr.'
+        self.message = f'ESCAPE! {paid} opened a hangar door. Launch now: station hostile, fine {self.p.fine} cr.'
 
     def draw_prison(self):
         d,j = self.d,self.p.prison
         left = max(0,j['release_at']-time.time())
         d.text(35,85,'STATION CELLS / '+SYSTEMS[j['system']][0].upper(),RED)
-        d.text(45,150,f'Sentence: {j["days"]} day{"s" if j["days"] > 1 else ""} (1 day = 1 hour; time passes while the game is closed).')
+        d.text(45,150,f'Sentence: {j["days"]} day{"s" if j["days"] > 1 else ""} (1 day = 1 hour, even with the game closed).')
         d.text(45,190,f'Release in {int(left//3600)}h {int(left%3600//60):02d}m {int(left%60):02d}s.',GOLD)
         today = self.prison_day()
-        d.text(45,260,'W  Work a shift: 30 minutes off, once per day.'+('  (done today)' if j['work_day'] == today else ''))
-        d.text(45,300,f'B  Bribe a guard: {PRISON_BRIBE} cr or {PRISON_BRIBE} Crymto, 1 in 10 chance, once per day.'+('  (tried today)' if j['bribe_day'] == today else ''))
-        d.text(45,340,'An escape makes the station hostile and adds a 500 cr fine.')
-        d.text(45,410,'Your ship, bank and stored cargo are held safely until release.')
+        d.text(45,260,'W  Work: 30 minutes off, once a day.'+('  (done today)' if j['work_day'] == today else ''))
+        d.text(45,300,f'B  Bribe: {PRISON_BRIBE} cr or {PRISON_BRIBE} Crymto, 1 in 10 chance, once a day.'+('  (tried today)' if j['bribe_day'] == today else ''))
+        d.text(45,340,'Escape: station hostile, +500 cr fine.')
+        d.text(45,410,'Ship, bank and stored cargo are safe.')
 
     def request_departure(self):
         self.departure_remaining = 2.
         self.mode = 'departure'
         self.keys.clear()
-        self.message = 'Requesting departure clearance. Please wait for station control.'
+        self.message = 'Requesting departure clearance…'
 
     def request_docking(self):
         if self.p.deep_space or math.sqrt(sum(v*v for v in self.station)) > 10000:
-            self.message = 'No station traffic control in radio range (10,000m).'
+            self.message = 'No station in radio range (10,000m).'
         elif not self.docking_permitted():
             self.dock_clearance = 0
             self.docking_pending = 0
-            self.message = 'Docking refused: hostile or wanted status. Seek another accepting port.'
+            self.message = 'Docking refused: hostile or wanted.'
         elif self.station_hostilities[self.p.system] and not self.surrendering:
             if self.can_settle(): self.settle_with_police()
             else: self.surrender()
         elif self.dock_clearance > 0:
-            self.message = f'Docking clearance remains valid for {math.ceil(self.dock_clearance)}s.'
+            self.message = f'Clearance valid {math.ceil(self.dock_clearance)}s.'
         else:
             self.docking_pending = 2.
-            self.message = 'Docking clearance requested. Await station response.'
+            self.message = 'Docking clearance requested…'
             self.comms.local('YOU',f'{SYSTEMS[self.p.system][0]} Control, this is {self.comms_callsign()}, request docking, over.')
             self.check_flight_radio()
 
@@ -3716,7 +3720,7 @@ class Game:
         self.station_hostile_until[self.p.system] = time.time()+HOSTILITY_COOLDOWN_SECONDS
         self.dock_clearance = self.docking_pending = 0.
         self.autodock = self.course_assist = False
-        self.message = 'STATION DEFENCE: '+reason+' Docking revoked; police response authorised!'; self.radio('STATION CONTROL','urgency')
+        self.message = 'STATION DEFENCE: '+reason+' Docking revoked; police coming!'; self.radio('STATION CONTROL','urgency')
         self.checkpoint()
 
     def can_settle(self):
@@ -3729,7 +3733,7 @@ class Game:
         cost = self.p.fine
         if self.p.spend(cost,'Fine (police)') is None:
             self.surrender()
-            self.message = f'POLICE: the fine is {cost} cr and you cannot pay. Surrender accepted instead: dock to be arrested.'; self.radio('POLICE','safety')
+            self.message = f'POLICE: you cannot pay the {cost} cr fine. Surrender accepted: dock to be arrested.'; self.radio('POLICE','safety')
             return
         self.p.book('fines',-cost)
         self.p.fine = 0
@@ -3744,7 +3748,7 @@ class Game:
         self.security_elapsed,self.security_warning,self.security_dispatch = 0.,0,0.
         self.station_laser_warning,self.station_laser_timer = False,15.
         self.dock_clearance,self.docking_pending = 120,0
-        self.message = f'POLICE: {cost} cr fine paid by radio. Stand-down given; you are cleared to dock. Fly straight in.'; self.radio('POLICE')
+        self.message = f'POLICE: {cost} cr fine paid. Cleared to dock.'; self.radio('POLICE')
         self.alert = None
         self.checkpoint()
 
@@ -3758,7 +3762,7 @@ class Game:
             self.enemy = self.enemy_model = self.enemy_facing = self.enemy_up = self.ship_target = self.enemy_police_system = None
         self.station_laser_warning,self.station_laser_timer = False,15.
         self.dock_clearance,self.docking_pending = 120,0
-        self.message = 'SURRENDER ACCEPTED: police stand down. Fly straight in and dock to be arrested. Firing or leaving cancels it.'; self.radio('POLICE','safety')
+        self.message = 'SURRENDER ACCEPTED: dock to be arrested. Firing or leaving cancels it.'; self.radio('POLICE','safety')
         self.checkpoint()
 
     def cancel_surrender(self, reason):
@@ -3803,14 +3807,14 @@ class Game:
         self.station_strikes += 1
         self.station_strike_at = now
         if self.station_strikes > STRAY_SHOT_LIMIT:
-            self.station_hostile('Repeated weapons fire on station after warnings.')
+            self.station_hostile('Repeated fire on station.')
             self.update_station_security(0)
             return
         self.p.fine += STRAY_SHOT_FINE
         left = STRAY_SHOT_LIMIT-self.station_strikes
         self.message = (f'STATION CONTROL: stray fire hit our hull! {STRAY_SHOT_FINE} cr fine. Cease fire'
                         +(f' - {left} more hit{"s" if left > 1 else ""} and police launch.' if left else ' NOW - next hit launches police.')
-                        +' Pay fines before your next launch.')
+                        +'')
         self.radio('STATION CONTROL','safety')
         self.alert = dict(text=self.message,remaining=5.,elapsed=0.)
         self.checkpoint()
@@ -3848,14 +3852,14 @@ class Game:
         self.security_elapsed += dt
         if not self.security_warning:
             self.security_warning = 1
-            self.message = f'STATION WARNING: no clearance! Press R to request docking, or withdraw. Police in {SECURITY_GRACE} seconds.'; self.radio('STATION CONTROL','safety')
+            self.message = f'STATION WARNING: no clearance! R requests docking, or leave. Police in {SECURITY_GRACE}s.'; self.radio('STATION CONTROL','safety')
         if self.security_elapsed >= SECURITY_GRACE-8 and self.security_warning == 1:
             self.security_warning = 2
-            self.message = 'FINAL STATION WARNING: press R for clearance or withdraw! Police in 8 seconds.'; self.radio('STATION CONTROL','urgency')
+            self.message = 'FINAL STATION WARNING: R for clearance, or leave! Police in 8s.'; self.radio('STATION CONTROL','urgency')
         if self.security_elapsed >= SECURITY_GRACE:
             self.station_hostile('Unauthorised docking approach.')
             self.minor_offence = self.p.system
-            self.message += ' Press R to radio the police and pay the fine.'
+            self.message += ' R: pay the fine by radio.'
 
     def update_station_lasers(self, dt):
         if not self.station_overwhelmed() or math.sqrt(sum(v*v for v in self.station)) > 2500:
@@ -3867,7 +3871,7 @@ class Game:
             self.station_laser_warning = True
             self.station_laser_firing = False
             self.station_laser_timer = 15.
-            self.message = 'STATION WARNING: police defeated. Dock or withdraw beyond 2500m within 15 seconds; station lasers will fire!'; self.radio('STATION CONTROL','urgency')
+            self.message = 'STATION WARNING: dock or go beyond 2500m in 15s, or station lasers fire!'; self.radio('STATION CONTROL','urgency')
             return
         self.station_laser_timer -= dt
         if self.station_laser_timer <= 0:
@@ -3912,14 +3916,14 @@ class Game:
 
     def train_engineering(self):
         if self.engineering_location() not in ('market','outfit'):
-            self.message = 'Engineering training is available while docked.'
+            self.message = 'Train while docked.'
             return
         if self.p.engineering_level >= 5:
             self.message = 'Engineering level 5: training complete.'
             return
         cost = [200,400,800,1600,3200][self.p.engineering_level]
         if self.p.spend(cost,'Engineering') is None:
-            self.message = f'Next engineering course costs {cost} cr.'
+            self.message = f'Next course: {cost} cr.'
             return
         self.p.book('equipment',-cost)
         self.p.engineering_level += 1
@@ -3928,26 +3932,26 @@ class Game:
 
     def attempt_engineering(self, other=False):
         if self.engineering_location() != 'flight':
-            self.message = 'Use station repairs while docked; field repairs are for flight.'
+            self.message = 'Docked: use station repairs.'
             return
         if self.p.engineering_ready_at > time.time():
             self.message = f'Repair cooldown: {math.ceil((self.p.engineering_ready_at-time.time())/60)} minutes remaining.'
             return
         if self.enemy:
-            self.message = 'Cannot send a repair party while a hostile is present.'
+            self.message = 'No repairs with a hostile near.'
             return
         if other:
             if not self.disabled_ship or self.ship_target is not self.disabled_ship['object']:
-                self.message = 'Select a disabled ship on the scanner first.'
+                self.message = 'Select a disabled ship first.'
                 return
             if math.sqrt(sum(v*v for v in self.disabled_ship['object'])) > 350 or abs(self.speed) > 30:
-                self.message = 'Helping another ship requires range <=350m and speed <=30.'
+                self.message = 'Get within 350m, speed 30 or less.'
                 return
         elif not self.broken_down and self.p.hull >= 100 and self.p.maintenance <= 0:
-            self.message = 'Your ship needs no field repair.'
+            self.message = 'No repair needed.'
             return
         if self.p.spend(15,'Repair parts') is None:
-            self.message = 'A repair attempt needs 15 credits of parts. Distress rescue remains available.'
+            self.message = 'Repairs need 15 credits of parts. Distress: Ctrl+E.'
             return
         self.p.book('running',-15)
         if random.random() < self.engineering_chance(other):
@@ -3959,7 +3963,7 @@ class Game:
                 self.disabled_ship = None
                 self.ship_target = None
                 self.assist_spawn_timer = self.distress_delay()
-                self.message = f'Repair successful. The rescued crew paid {reward} credits.'
+                self.message = f'Repaired. The rescued crew paid {reward} credits.'
                 self.p.licence['rescues'] += 1
                 self.licence_skill('rescue')
             else:
@@ -3967,14 +3971,14 @@ class Game:
                 self.breakdown_in = None
                 self.p.hull = min(100,self.p.hull+20+self.p.engineering_level*8)
                 self.p.maintenance = max(0,self.p.maintenance-15-self.p.engineering_level*5)
-                self.message = 'Field repair successful. Station service is still recommended.'
+                self.message = 'Field repair done. Service at a station soon.'
             self.write_engineering_ledger()
         else:
             self.p.engineering_failures = min(20,self.p.engineering_failures+1)
             minutes = 30*2**(self.p.engineering_failures-1)
             self.p.engineering_ready_at = time.time()+minutes*60
             if self.write_engineering_ledger():
-                self.message = f'Repair failed. Next attempt in {minutes} real minutes. Distress: 6.'
+                self.message = f'Repair failed. Retry in {minutes} min. Distress: 6.'
 
     def draw_engineering(self):
         d,p = self.d,self.p
@@ -3985,15 +3989,13 @@ class Game:
                  f'Hull {p.hull:.0f}%. Maintenance wear {p.maintenance:.1f}/100.',
                  f'Flights since service: {p.flights_since_service}. Next departure risk: {self.breakdown_risk(True)*100:.1f}%.',
                  'Engine state: '+('BROKEN DOWN' if self.broken_down else 'operational'),
-                 f'Own-ship field repair chance: {self.engineering_chance()*100:.0f}%. Parts: 15 cr.',
-                 f'Failed-attempt cooldown: {cooldown} real minutes remaining.',
-                 'Failures wait 30, 60, 120... real minutes; cooldown survives restart.',
-                 (f'Selected disabled ship: {self.engineering_chance(True)*100:.0f}% repair chance.' if self.disabled_ship and self.ship_target is self.disabled_ship['object'] else 'Select a disabled ship on the scanner to assess assistance.'), 'T buys training while docked. R attempts a field repair in flight.',
-                 'H helps the selected disabled ship: range <=350m, speed <=30.',
-                 'Successful assistance earns credits; failures share your cooldown.',
-                 'Station R repairs hull AND resets maintenance and flight count.',
-                 'Field repair progress saves at your next station; cooldown saves now.',
-                 '', 'BACKSPACE returns. Distress 6 is available from the cockpit.']
+                 f'Field repair chance: {self.engineering_chance()*100:.0f}%. Parts: 15 cr.',
+                 f'Cooldown: {cooldown} min.',
+                 'Failures wait 30, 60, 120... minutes.',
+                 (f'Selected disabled ship: {self.engineering_chance(True)*100:.0f}% repair chance.' if self.disabled_ship and self.ship_target is self.disabled_ship['object'] else 'Select a disabled ship to see its chance.'), 'T train (docked). R field repair (flight).',
+                 'H help a disabled ship: within 350m, speed 30 or less. Pays credits.',
+                 'Station repair (R) clears hull, wear and flight count.',
+                 '', 'BACKSPACE back. Distress: 6 in the cockpit.']
         for i,line in enumerate(lines): d.text(35,85+i*34,line,GOLD if i==0 else GREEN)
 
     def customs_chance(self, system):
@@ -4018,7 +4020,7 @@ class Game:
             self.report_contraband(lost=True)
             self.p.book('fines',-self.p.clear_cargo(ILLEGAL))
             self.p.fine += count*25
-            return f' Customs seized {count}t contraband; fine {count*25} cr.'
+            return f' Customs seized {crates(count)} of contraband; fine {count*25} cr.'
         return ''
 
     def dock(self, tell_herbert=True):
@@ -4037,8 +4039,8 @@ class Game:
         self.autodock = False
         self.keys.clear()
         self.cloaked = False
-        self.message = ('Docked.' + inspection) if inspection else 'Docked. 2 VMS for ship services; 3 Money; 1 Nav.'
-        if solar_flare() and not inspection: self.message = 'Docked. A solar flare is blocking comms; BEST SALE has no signal.'
+        self.message = ('Docked.' + inspection) if inspection else 'Docked. 2 VMS, 3 Money, 1 Nav.'
+        if solar_flare() and not inspection: self.message = 'Docked. BEST SALE: no signal (solar flare).'
         if arrest: self.arrest()
         self.sale_profit,self.sale_pending = 0,False
         if tell_herbert and self.mode == 'market': self.herbert_event('docked')
@@ -4088,7 +4090,7 @@ class Game:
                 # The diverged state must not upload over the settled save: stop syncing ("reconnect to resolve").
                 remote.conflicted = True
                 remote.status = 'Server: could not fetch the settled save; reconnect to resolve'
-                self.message = "The station's records couldn't be fetched. Progress is kept locally; reconnect later."
+                self.message = "Couldn't fetch station records. Progress kept here."
             remote.release()
             self.surface_rolled_back()
             return
@@ -4210,9 +4212,9 @@ class Game:
 
     def hail_disabled_ship(self):
         ship = self.disabled_ship
-        if not ship: self.message = 'No disabled ship to hail. They appear as gold DISABLED SHIP contacts.'; return
-        if math.sqrt(sum(v*v for v in ship['object'])) > 1500: self.message = 'Close within 1,500 m to hail the disabled ship.'; return
-        if ship.get('refused') or ship.get('hostile'): self.message = 'The crew will not talk to you'+(' after you fired on them.' if ship.get('hostile') else ' again. They are waiting for the station service.'); return
+        if not ship: self.message = 'No disabled ship (gold contact) to hail.'; return
+        if math.sqrt(sum(v*v for v in ship['object'])) > 1500: self.message = 'Close within 1,500 m to hail.'; return
+        if ship.get('refused') or ship.get('hostile'): self.message = 'The crew will not talk to you'+(' after you fired on them.' if ship.get('hostile') else ' again.'); return
         # How much the stranded crew will really pay: more when their hull is failing.
         budget = ship.setdefault('budget',random.randint(70,200)+(60 if ship['hull'] < 20 else 0))
         self.hail = dict(budget=budget,counter=None,rounds=0)
@@ -4228,7 +4230,7 @@ class Game:
             self.disabled_ship['refused'] = True
             self.hail = None
             self.mode = 'flight'
-            self.message = 'Captain: "You are a pirate in all but name. We will wait for the station service." Channel closed.'
+            self.message = 'Captain: "Pirate. We will wait for the station." Channel closed.'
             return
         h['counter'] = h['budget']//10*10
         self.message = f'Captain: "{ask} is robbery. We can pay {h["counter"]} credits." (4 accepts)'
@@ -4242,12 +4244,12 @@ class Game:
     def hail_cargo(self):
         if self.p.fuel < 1: self.message = f'You need at least {litres(1)} of fuel to restart their drive.'; return
         space = self.p.capacity-sum(self.p.cargo)
-        if space <= 0: self.message = 'Your hold is full, so they cannot pay in cargo.'; return
+        if space <= 0: self.message = 'Hold full: they cannot pay in cargo.'; return
         good = random.choice((0,1,3,4,5))
         tonnes = min(space,max(1,self.hail['budget']//max(1,quote(self.p.system,good,False))),6)
         self.p.fuel = round(self.p.fuel-1,5)
         self.p.add_cargo(good,tonnes)
-        self.end_hail(f'Drive restarted. The crew paid in cargo: {tonnes} t of {GOODS[good].lower()}.')
+        self.end_hail(f'Drive restarted. The crew paid in cargo: {crates(tonnes)} of {GOODS[good].lower()}.')
 
     def end_hail(self, message):
         self.explode(self.disabled_ship['object'],.4)
@@ -4260,14 +4262,14 @@ class Game:
     def draw_hail(self):
         d,h = self.d,self.hail
         d.text(35,85,'COMMS / DISABLED SHIP',GOLD)
-        d.text(45,140,'Captain: "Our drive is dead and we are a sitting target out here.')
-        d.text(45,168,f'Can you restart us? It takes {litres(1)} of your fuel. Name your price."')
+        d.text(45,140,'Captain: "Our drive is dead.')
+        d.text(45,168,f'Restart us? It takes {litres(1)} of your fuel. Your price?"')
         for i,ask in enumerate(HAIL_ASKS): d.text(45,230+i*36,f'{"ABC"[i]}  Ask {ask} credits')
         d.text(45,338,f'Y  Accept their offer of {h["counter"]} credits' if h['counter'] else 'Y  (no counter-offer yet)',GREEN if h['counter'] else (120,140,150))
-        d.text(45,374,'P  Ask to be paid in cargo instead')
-        d.text(45,440,f'Asks rejected so far: {h["rounds"]} of 2. Push too hard and they stop talking.',(135,175,185))
-        d.text(45,476,'Or fire on them: a destroyed ship spills cargo you can scoop, but lawful stations fine you.',(135,175,185))
-        d.text(45,540,'BACKSPACE closes the channel.',(135,175,185))
+        d.text(45,374,'P  Ask for cargo instead')
+        d.text(45,440,f'Rejected: {h["rounds"]} of 2. Push too hard and they hang up.',(135,175,185))
+        d.text(45,476,'Destroying it spills cargo; lawful space fines you.',(135,175,185))
+        d.text(45,540,'BACKSPACE closes.',(135,175,185))
 
     def faults_spared(self):
         """Herbert's lessons: his first trips (while he is on call) and a licence lesson. Nothing on the ship goes wrong."""
@@ -4299,7 +4301,7 @@ class Game:
         self.faults = set() if self.faults_spared() else \
             {name for name,limit in DAMAGE_FAULTS.items() if self.p.hull < limit and random.random() < .2+.6*(limit-self.p.hull)/limit}
         new = self.faults-before
-        if new: self.message = 'DAMAGE: '+', '.join(FAULT_LABELS[name] for name in sorted(new))+'. Repairs at a station fix it.'
+        if new: self.message = 'DAMAGE: '+', '.join(FAULT_LABELS[name] for name in sorted(new))+'. Station repairs fix it.'
 
     def disabled_ship_struck(self):
         # Like stations, a stranded crew allows for stray fire from a fight nearby before shooting back.
@@ -4312,7 +4314,7 @@ class Game:
         ship['strike_at'] = now
         if ship['strikes'] > STRAY_SHOT_LIMIT:
             ship['hostile'] = True
-            self.message = f'Disabled ship hit: hull {ship["hull"]/40*100:.0f}%. "That was no accident!" They are turning to fight.'
+            self.message = f'Disabled ship hit: hull {ship["hull"]/40*100:.0f}%. They turn to fight.'
             return
         left = STRAY_SHOT_LIMIT-ship['strikes']
         self.message = (f'RADIO, disabled ship: "Cease fire! You hit us, we are a stranded vessel." Hull {ship["hull"]/40*100:.0f}%. '
@@ -4376,12 +4378,12 @@ class Game:
         reach,bearing = self.distress_bearing(ship['object'])
         if not ship['detected'] and reach <= self.effective_radar_range():
             ship['detected'] = True
-            self.message = 'Disabled ship on scanner (gold contact). Close within 1,500 m and N hails it; 8 engineering.'
+            self.message = 'Disabled ship on scanner (gold). N hails within 1,500 m.'
         if now >= ship['lost_at'] and reach > 1500 and not ship.get('hostile'):
             self.disabled_ship = None
             if self.ship_target is ship['object']: self.ship_target = None
             if 'dsc' in self.p.equipment:
-                self.message = f'DSC: alert from {ship["ident"]} has stopped. Vessel lost with all hands.'
+                self.message = f'DSC: {ship["ident"]} lost with all hands.'
                 self.radio('DSC','safety')
             self.assist_spawn_timer = self.distress_delay()
             return
@@ -4401,7 +4403,7 @@ class Game:
         self.ship_target = ship['object']
         base = self.session_mode()
         if base in ('flight','cruise'): self.mode,self.comms_number_typing = base,False   # back to the cockpit to fly there
-        self.message = f'DSC: alert from {ship["ident"]} acknowledged. Direction marker tracks them; N hails within 1,500 m.'
+        self.message = f'DSC: {ship["ident"]} acknowledged and tracked. N hails within 1,500 m.'
         self.licence_skill('dsc')
 
     def update_disabled_ship(self, dt):
@@ -4473,7 +4475,7 @@ class Game:
         else: self.p.earn(35,'Pirate bounty','bounty')
         self.p.kills += 1
         self.spawn = 24
-        self.message = ('Police ship destroyed. Fine increased by 150 cr.' if self.enemy_kind == 'police' else 'Hostile destroyed. Bounty: 35 credits.')+(' Cargo canisters spilled: fly slowly to scoop them.' if spilled else '')
+        self.message = ('Police ship destroyed. Fine +150 cr.' if self.enemy_kind == 'police' else 'Hostile destroyed. Bounty: 35 credits.')+(' Cargo canisters spilled: fly slowly to scoop.' if spilled else '')
         if self.enemy_kind != 'police': self.licence_skill('combat')   # after the message, so the logbook line joins it
         self.checkpoint()
 
@@ -4496,13 +4498,13 @@ class Game:
         if self.mode != 'jobs' or self.p.dock_job is not None: return
         board,limits,titles = self.station_job_board()
         if board['used'][kind] >= limits[kind]:
-            self.message = 'No shifts left for this job. Choose another or wait for the 24-hour refresh.'
+            self.message = 'No shifts left. Pick another, or wait for the refresh.'
             return
         board['used'][kind] += 1
         seed = f"{self.p.system}:{board['refresh_at']}:{kind}:{board['used'][kind]}"
         self.p.dock_job = dict(seed=seed,title=titles[kind],kind=kind,step=0,correct=0,elapsed=0.,answer=0,prompt='',choices=['','',''])
         self.job_question()
-        self.message = 'Shift started. No fuel, equipment or payment required.'
+        self.message = 'Shift started.'
         self.checkpoint()
 
     def job_question(self):
@@ -4564,7 +4566,7 @@ class Game:
         correct = choice == j['answer']
         j['correct'] += int(correct)
         j['step'] += 1
-        self.message = 'Correct. Task recorded.' if correct else 'Supervisor corrected it. Base pay is safe; bonus reduced.'
+        self.message = 'Correct. Task recorded.' if correct else 'Wrong. Base pay safe; bonus reduced.'
         if j['step'] < 5: self.job_question()
         self.checkpoint()
 
@@ -4584,11 +4586,11 @@ class Game:
 
     def draw_jobs(self):
         d,j = self.d,self.p.dock_job
-        d.text(35,85,'STATION JOBS / NO FUEL OR EQUIPMENT REQUIRED',GOLD)
+        d.text(35,85,'STATION JOBS',GOLD)
         if j is None:
             board,limits,titles = self.station_job_board()
             hours,minutes = divmod(max(0,math.ceil((board['refresh_at']-time.time())/60)),60)
-            d.text(45,115,f'Refresh in {hours}h {minutes:02}m / availability is local to this station.')
+            d.text(45,115,f'Refresh in {hours}h {minutes:02}m.')
             for i in range(3):
                 remaining = limits[i]-board['used'][i]
                 pay = ('15-25','20-35','25-40')[i]
@@ -4596,9 +4598,9 @@ class Game:
 
                 d.rect(35,150+i*75,BOX_W-10,60,GOLD if i == self.job_selected else (45,105,115))
                 d.text(45,170+i*75,('> ' if i == self.job_selected else '  ')+line,GOLD if i == self.job_selected else GREEN)
-            d.text(45,440,'Limited shifts per station per 24 hours. Accepting reserves one shift.')
-            d.text(45,480,'Workshop shifts earn 10 XP; practice adds up to 5% repair chance.')
-            d.text(45,520,'Click a job, use A/B/C, or select with arrows and press ENTER.')
+            d.text(45,440,'No fuel or kit needed.')
+            d.text(45,480,'Workshop: 10 XP a shift, up to +5% repair chance.')
+            d.text(45,520,'Click a job, A/B/C, or arrows and ENTER.')
         else:
             duration = (60,75,90)[j['kind']]
             d.text(45,155,j.get('title',['CARGO HANDLING','INVENTORY CHECKS','WORKSHOP ASSISTANT'][j['kind']]),GOLD)
@@ -4606,9 +4608,9 @@ class Game:
             if j['step'] < 5:
                 d.text(45,280,j['prompt'],GOLD)
                 for i,choice in enumerate(j['choices']): d.text(60,350+i*55,f'{"ABC"[i]}. {choice}')
-            else: d.text(45,290,'Tasks finished. Waiting for the shift to end; payment follows automatically.')
-            d.text(45,555,'You may return to the market. Shift progress pauses and is saved.')
-        d.text(45,610,f'Workshop experience: {self.p.workshop_xp} XP. BACKSPACE returns to Money.')
+            else: d.text(45,290,'Tasks done. Pay follows when the shift ends.')
+            d.text(45,555,'Leaving pauses the shift.')
+        d.text(45,610,f'Workshop XP: {self.p.workshop_xp}. BACKSPACE: Money.')
 
     def exchange_available(self):
         return not self.p.deep_space
@@ -4625,7 +4627,7 @@ class Game:
         launder_fee,buy_fee,check = self.exchange_terms()
         received = amount*(100-(launder_fee if launder else buy_fee))//100
         if received < 1:
-            self.message = 'Amount too small after the exchange fee. No funds taken.'
+            self.message = 'Too small after the fee. Nothing taken.'
             return
         if launder and check and random.random() < check:
             # A lawful port's compliance check: part of the Crymto is frozen and the rest is refused; a fine follows.
@@ -4634,7 +4636,7 @@ class Game:
             self.p.fine += fine
             self.p.book('fines',-seized)
             self.p.log_money('out','Crymto frozen',seized,'CYM')
-            self.message = f'COMPLIANCE CHECK: {seized} Crymto frozen as suspected contraband proceeds and a {fine} cr fine added. Nothing exchanged.'
+            self.message = f'COMPLIANCE CHECK: {seized} Crymto frozen, {fine} cr fine. Nothing exchanged.'
             self.checkpoint()
             return
         if launder:
@@ -4656,19 +4658,19 @@ class Game:
         d.text(45,145,f'Credits: {self.p.credits:.2f}    Crymto: {self.p.crymto}')
         launder_fee,buy_fee,check = self.exchange_terms()
         government = PROFILES[self.p.system][0]
-        d.text(45,205,'Contraband sales pay Crymto. Crymto survives ship loss; banks hold credits.')
-        if self.p.crymto_accepted: d.text(45,240,f'{government} port: Crymto pays for anything here, before credits.',(120,220,140))
-        else: d.text(45,240,'Contraband is paid for in Crymto first. Lawless and Wartorn ports take it for anything.')
+        d.text(45,205,'Contraband pays Crymto. Crymto survives ship loss.')
+        if self.p.crymto_accepted: d.text(45,240,f'{government} port: Crymto pays for anything, before credits.',(120,220,140))
+        else: d.text(45,240,'Contraband: Crymto first. Lawless and Wartorn ports take it for anything.')
         d.text(45,290,f'Crymto to credits: {launder_fee}% fee. Credits to Crymto: {buy_fee}% fee.',GOLD)
         if check: d.text(45,320,f'{government} compliance: {check*100:.0f}% chance of a check; it freezes {COMPLIANCE_SEIZE}% and fines {COMPLIANCE_FINE}%.',RED)
         else: d.text(45,320,'No compliance checks at this port.',(120,220,140))
-        d.text(45,355,'Exchange proceeds are rounded down to whole units; no fee-free loop.')
+        d.text(45,355,'Rounded down to whole units.')
         for i,launder in enumerate((True,False)):
             balance = self.p.crymto if launder else self.p.credits
             amount = math.floor(balance if self.exchange_amount is None else min(balance,self.exchange_amount))
             net = amount*(100-(launder_fee if launder else buy_fee))//100
             d.text(45,425+i*45,f'{amount} '+('Crymto -> ' if launder else 'credits -> ')+str(net)+(' credits' if launder else ' Crymto'))
-        d.text(45,550,'Select an amount, then choose a conversion. BACKSPACE returns to Money.')
+        d.text(45,550,'Pick an amount, then a conversion. BACKSPACE: Money.')
 
     def active_text_field(self):
         if self.comms_typing_now(): return self,'comms_line',comms_max_text()
@@ -4738,7 +4740,7 @@ class Game:
             self.feedback_path = str(path)
             self.feedback_text = ''
             label = 'Bug report' if entry['kind'] == 'bug' else 'Suggestion'
-            self.message = f'{label} logged. It is sent to the developers the next time this computer is online.'
+            self.message = f'{label} logged; sent the next time this computer is online.'
             return True
         except OSError as error:
             self.feedback_error = 'Could not log feedback: '+str(error)
@@ -4751,7 +4753,7 @@ class Game:
     def draw_feedback(self):
         d = self.d
         d.text(35,85,'ALPHA TEST REPORT',GOLD)
-        d.text(35,125,'Type what happened, steps to reproduce, and what you expected.')
+        d.text(35,125,'What happened, how, and what you expected.')
         d.rect(35,205,BOX_W,305,GREEN)
         lines = []
         for paragraph in self.feedback_text.split('\n'):
@@ -4761,8 +4763,8 @@ class Game:
             if i == len(shown)-1: self.text_cursor(45,215+i*25,line,(160,225,213))
             else: d.text(45,215+i*25,line)
         d.text(45,490,f'{len(self.feedback_text)}/1500 characters',GOLD)
-        d.text(35,535,'Each report is logged separately and sent when this computer is next online.')
-        d.text(35,570,'Includes version, platform, screen and system; no save file attached.')
+        d.text(35,535,'Sent when this computer is next online.')
+        d.text(35,570,'Includes version, platform, screen and system. No save file.')
         error = getattr(self,'feedback_error',None)
         if error and not self.feedback_text.strip(): d.text(300,490,error,RED)
         waiting = self.feedback_waiting()
@@ -4770,17 +4772,17 @@ class Game:
 
     INTRO = [
         ('WELCOME, SKIPPER',[
-            f'A small ship, {START_CREDITS} credits and a name nobody knows yet.',
-            'What should we call you?']),
+            f'A small ship and {START_CREDITS} credits.',
+            'Your name?']),
         ('MAKE YOUR NAME',[
-            'Eight star systems. Buy low, sell high, and climb from Newbie to Legend.',
-            'Trade straight, smuggle, or hunt pirates. Break the law and the police come for you.']),
+            'Eight star systems. Buy low, sell high.',
+            'Trade, smuggle or hunt pirates. Break the law and police come.']),
         ('WHO RUNS THE GALAXY',[
-            'The Sovereign Trade Assembly (STA) makes the rules. Its Galactic Council runs the money.',
-            'Online, some of the ships you meet are real pilots.']),
+            'The Sovereign Trade Assembly (STA) makes the rules.',
+            'Online, some ships are real pilots.']),
         ('YOU ARE NOT ALONE',[
-            'An old hauler called Herbert will be in touch. He\'ll show you the ropes.',
-            'This is an alpha test. Found a bug, or have an idea? Ctrl+0, from anywhere.'])]
+            'Herbert, an old hauler, will show you the ropes.',
+            'Alpha test. Bugs or ideas: Ctrl+0, anywhere.'])]
 
     def intro_online(self):
         """Online the STA registry holds the name, so the opening pages don't ask for one."""
@@ -4791,7 +4793,7 @@ class Game:
             self.p.name = self.p.name.strip()
             if not self.p.name and not self.intro_name_skipped:
                 self.intro_name_skipped = True
-                self.message = 'Type a skipper name first, or press ENTER again to stay Unnamed for now.'
+                self.message = 'Type a skipper name, or ENTER again to stay Unnamed.'
                 return
         if self.intro_page < len(self.INTRO)-1:
             self.intro_page += 1
@@ -4804,7 +4806,7 @@ class Game:
         self.p.intro_seen = True
         self.tutor.intro_closed()
         self.mode = self.intro_return
-        self.message = 'Welcome aboard, Skipper. Press 0 any time to send a suggestion.'
+        self.message = 'Welcome aboard, Skipper. Ctrl+0: feedback.'
         self.checkpoint()
 
     def draw_intro(self):
@@ -4823,8 +4825,8 @@ class Game:
             d.rect(45,y+28,620,46,GOLD)
             if self.text_selection_all and self.text_selection_mode == 'intro' and self.p.name: d.fill(50,y+34,len(self.p.name)*11+8,34,(20,65,70))
             self.text_cursor(57,y+40,self.p.name)
-            d.text(45,y+90,'You can change it any time under Menu, Skipper name.',(135,175,185))
-        d.text(45,615,'ENTER continues. You can reopen this from Menu.',(135,175,185))
+            d.text(45,y+90,'Change it later: Menu, Skipper name.',(135,175,185))
+        d.text(45,615,'ENTER continues.',(135,175,185))
 
     def finish_rename(self):
         self.p.name = self.p.name.strip()
@@ -4917,7 +4919,7 @@ class Game:
 
     @staticmethod
     def pay_first_text(request):
-        return f"Finishing your earlier {request['amount']:,} cr payment first. Create again to send it."
+        return f"Finishing your earlier {request['amount']:,} cr payment first. Create again sends it."
 
     def redeem_payment_code(self, text):
         """Redeem the code in `text` (any case, spaces or a missing dash are fine) on a worker thread."""
@@ -4965,9 +4967,9 @@ class Game:
                         self.pay_recheck = True
                         # Should it still commit, the next upload conflict must take the charged server copy.
                         self.remote_save.mark_settle_unknown()
-                        self.message = f'Checking your {amount:,} cr payment — if it went through, the code will appear shortly.'
+                        self.message = f'Checking your {amount:,} cr payment; if it went through, the code appears soon.'
                         return
-                    self.message = f"Your earlier payment of {amount:,} cr was never made — nothing was charged."
+                    self.message = f"Earlier {amount:,} cr payment never made; nothing charged."
                 self.set_pay_request(None)
             return
         if isinstance(error,Conflict):
@@ -4976,7 +4978,7 @@ class Game:
             if not job['retried'] and self.payments_online():
                 self.start_pay_job(job['kind'],job['endpoint'],job['body'],retried=True)
                 return
-            self.message = "The station's records changed. Try again." + (" You won't be charged twice." if create else '')
+            self.message = "Records changed. Try again." + (" No double charge." if create else '')
             return
         # No clear answer. If the server had settled, call() has fetched its save: adopt it now.
         adopted = self.surface_rolled_back(resume=False)
@@ -4984,14 +4986,14 @@ class Game:
             # It may have landed (whoever adopted the settled save): recover its code, which makes nothing new.
             # A save just adopted (the server's moved on) is worth another recover even after one.
             if (not job['retried'] or adopted) and self.resume_payment(): return
-            self.message = "No clear answer from the station. Create again to retry; you won't be charged twice."
+            self.message = "No answer from the station. Create again to retry; no double charge."
             return
         if adopted:
             for entry in reversed(self.p.trade_log[-5:]):
                 if entry.get('side') == 'in' and str(entry.get('what','')).startswith('Pay from') and entry.get('time',0) >= job['started']-120:
                     self.message = f"Payment received: {entry['price']:,} cr ({entry['what']})."
                     return
-        self.message = 'No clear answer from the station. If the code paid, your credits show it; otherwise try again.'
+        self.message = 'No answer from the station. If the code paid, your credits show it; else try again.'
 
     def mirror_payment(self, job):
         """Apply a payment reply exactly as the server settled it (apply_settlement, self-checked), show the
@@ -5038,7 +5040,7 @@ class Game:
 
     def pay_fines(self):
         if self.p.funds() < self.p.fine:
-            self.message = f'Insufficient credits. Outstanding fines: {self.p.fine} cr.'
+            self.message = f'Not enough credits. Fines: {self.p.fine} cr.'
         else:
             amount = self.p.fine
             self.p.spend(amount,'Fines')
@@ -5053,25 +5055,25 @@ class Game:
         for i,line in enumerate([f'Wallet: {p.credits:,.2f} credits',f'Crymto account: {p.crymto:,} CYM',
                                  f'Bank: {p.bank_balance:,.2f} credits',f'Outstanding fines: {p.fine:,} credits']):
             d.text(45,155+i*45,line)
-        d.text(45,350,'Banking, exchange, payment codes, fines and paid station jobs.')
+        d.text(45,350,'Bank, exchange, payment codes, fines, jobs.')
         launder_fee = self.exchange_terms()[0] if self.exchange_available() else None
         d.text(45,435,'Crymto exchange: '+(f'{launder_fee}% fee to cash Crymto here' if launder_fee is not None else 'dock to exchange'))
-        if self.money_return != 'market': d.text(45,480,'T Statement and E Reports are available anywhere.')
+        if self.money_return != 'market': d.text(45,480,'T Statement and E Reports work anywhere.')
 
-        d.text(45,320,f'Pay fines costs {p.fine:,} credits. Payment codes pay other pilots, online.')
-        d.text(45,570,'Crymto survives ship destruction. Bank funds and stored cargo are protected.')
-        d.text(45,610,'BACKSPACE returns. Docking is required for financial services.' if self.money_return != 'market' else 'BACKSPACE returns to the market.')
+        d.text(45,320,f'Pay fines: {p.fine:,} credits.')
+        d.text(45,570,'Crymto, bank and stored cargo survive ship loss.')
+        d.text(45,610,'BACKSPACE back. Dock for money services.' if self.money_return != 'market' else 'BACKSPACE: market.')
 
     def draw_payment_codes(self):
         d = self.d
         dim = (60,95,105)
         d.text(35,85,'MONEY / PAYMENT CODES',GOLD)
         if self.payments_available():
-            d.text(45,125,'Pay another pilot: create a code and give it to them. Each code pays once.',(135,175,185))
+            d.text(45,125,'Pay a pilot: create a code and give it to them. Each pays once.',(135,175,185))
         else:
             d.text(45,125,self.PAY_OFFLINE,RED)
-        for field,top,heading,text in (('code',160,'REDEEM A CODE','Type or paste a code another pilot gave you, like FH-ABCD-EFGH, then press ENTER.'),
-                                       ('amount',380,'CREATE A CODE',f'Amount in credits, {payments.MIN_AMOUNT:,} to {payments.MAX_AMOUNT:,}, then press ENTER.')):
+        for field,top,heading,text in (('code',160,'REDEEM A CODE','Paste a code like FH-ABCD-EFGH, then ENTER.'),
+                                       ('amount',380,'CREATE A CODE',f'Credits, {payments.MIN_AMOUNT:,} to {payments.MAX_AMOUNT:,}, then ENTER.')):
             focused = self.pay_field == field
             d.text(45,top,heading,GREEN if focused else dim)
             d.text(45,top+30,text)
@@ -5083,14 +5085,14 @@ class Game:
             else: d.text(45,box+20,value,dim)
         amount = int(self.pay_amount_text) if self.pay_amount_text.isdigit() else 0
         if self.pay_request:
-            line = f"Waiting for a clear answer on the {self.pay_request['amount']:,} cr code: Create code asks again."
+            line = f"No answer yet on the {self.pay_request['amount']:,} cr code: Create code asks again."
         elif payments.MIN_AMOUNT <= amount <= payments.MAX_AMOUNT:
-            line = f'Fee {payments.fee(amount):,} cr: {amount+payments.fee(amount):,} cr leaves your credits. Unused codes are refunded after 7 days.'
+            line = f'Fee {payments.fee(amount):,} cr: {amount+payments.fee(amount):,} cr total. Unused codes refund after 7 days.'
         else:
-            line = 'Fee 1%, at least 1 cr. Unused codes are refunded after 7 days, without the fee.'
+            line = 'Fee 1%, at least 1 cr. Unused codes refund after 7 days, minus the fee.'
         d.text(45,585,line,(135,175,185))
         if self.last_payment_code: d.text(560,543,'Your code: '+self.last_payment_code,GOLD)
-        d.text(45,615,'TAB or a click switches box. ESC saves and closes.',dim)
+        d.text(45,615,'TAB or click: switch box. ESC saves and closes.',dim)
 
     def cargo_sales(self):
         """For the cargo screen: what the hold is worth at here and at every world a full tank reaches.
@@ -5121,28 +5123,28 @@ class Game:
         d,p = self.d,self.p
         dim = (135,175,185)
         where = 'DEEP SPACE' if p.deep_space else ('DOCKED AT ' if self.session_mode() == 'market' else 'NEAR ')+SYSTEMS[p.system][0].upper()
-        d.text(35,85,f'CARGO HOLD / {sum(p.cargo)}/{p.capacity} t / {where}',GOLD)
+        d.text(35,85,f'CARGO HOLD / {sum(p.cargo)}/{crates(p.capacity)} / {where}',GOLD)
         rows,stops = self.cargo_sales()
         if not rows:
             d.text(35,140,'The hold is empty.')
-            d.text(35,175,'Buy cargo at a station market. The market\'s BEST SALE column shows where it sells best.',dim)
+            d.text(35,175,'Buy at a market. BEST SALE shows where it sells best.',dim)
             d.text(35,620,'7 or Return goes back.',dim)
             return
-        for x,label in [(35,'COMMODITY'),(250,'T'),(300,'PAID/t'),(390,'HERE'),(470,'BEST SALE'),(720,'+/t'),(800,'PROFIT')]:
+        for x,label in [(35,'COMMODITY'),(245,'QTY'),(292,'PAID EACH'),(403,'HERE'),(470,'BEST SALE'),(720,'+/crate'),(815,'PROFIT')]:
             d.text(x,130,label)
         flare = solar_flare()
         for i,(good,tonnes,paid,local,best) in enumerate(rows):
             y = 165+i*28
             d.text(35,y,GOODS[good]+(' *' if good in ILLEGAL else ''))
-            d.text(250,y,str(tonnes)); d.text(300,y,str(paid))
-            d.text(390,y,'-' if local is None else str(local),(120,220,140) if local is not None and local > paid else GREEN)
+            d.text(245,y,str(tonnes)); d.text(292,y,str(paid))
+            d.text(403,y,'-' if local is None else str(local),(120,220,140) if local is not None and local > paid else GREEN)
             if flare: d.text(470,y,static(random.randint(3,11)),(120,140,150)); continue
             if best is None: d.text(470,y,'none in range',dim); continue
             price,world = best
             margin = price-paid
             tint = (120,220,140) if margin > 0 else (200,120,110)
             d.text(470,y,f'{price:>4} {SYSTEMS[world][0]}',tint)
-            d.text(720,y,f'{margin:+d}',tint); d.text(800,y,f'{margin*tonnes:+,} cr',tint)
+            d.text(720,y,f'{margin:+d}',tint); d.text(815,y,f'{margin*tonnes:+,} cr',tint)
         y = 185+len(rows)*28
         if flare:
             d.text(35,y,f'SOLAR FLARE: no price signal from other worlds for about {math.ceil(flare/60)} min.',(220,110,80))
@@ -5152,14 +5154,14 @@ class Game:
                 line = (f'{i+1}. {SYSTEMS[world][0]:<10} {value:>6,} cr  ({profit:+,} cr)  '
                         +('here' if world == (None if p.deep_space else p.system) else f'{litres(fuel)} fuel'+('' if fuel <= p.fuel else ' - refuel first')))
                 d.text(35,y+32+i*30,line,(120,220,140) if profit > 0 else (200,120,110))
-        d.text(35,590,f'Fuel {tank_text(p.fuel)}. Prices are the latest known; they move as others trade. * contraband pays Crymto.',dim)
+        d.text(35,590,f'Fuel {tank_text(p.fuel)}. Latest known prices. * contraband pays Crymto.',dim)
         d.text(35,620,'7 or Return goes back.',dim)
 
     def draw_trades(self):
         d,log = self.d,self.p.trade_log
         d.text(35,85,'MONEY / STATEMENT',GOLD)
         if not log:
-            d.text(45,160,'Nothing yet. Trades, kit, fuel, repairs, fines, jobs and bounties all appear here.')
+            d.text(45,160,'Nothing yet. All money in and out appears here.')
             return
         sells = [e for e in log if e['side'] == 'sell']
         money_in = sum(e['price'] for e in log if e['side'] in ('sell','in') and e['unit'] == 'cr')
@@ -5181,7 +5183,7 @@ class Game:
             else: color = (120,220,140) if e['side'] == 'in' else (225,190,130) if e['side'] == 'out' else GREEN
             d.text(45,200+i*27,f'{when:<12} {SYSTEMS[e["system"]][0]:<10} {kind:<5} {item:<15} {money_in:>10} {money_out:>10} {profit:>10} {balance:>11}',color)
         pages = max(1,math.ceil(len(log)/14))
-        d.text(45,595,f'Page {self.trades_page+1} of {pages}. UP shows older entries, DOWN newer. BACKSPACE returns.',(135,175,185))
+        d.text(45,595,f'Page {self.trades_page+1} of {pages}. UP older, DOWN newer. BACKSPACE back.',(135,175,185))
 
     REPORT_ROWS = (('trade','Trading profit'),('bounty','Bounties'),('jobs','Jobs and assists'),('running','Fuel, repairs, services'),
                    ('fines','Fines and seizures'),('rescue','Rescue fees'),('destroyed','Ship destroyed'),('herbert','Herbert'))
@@ -5217,9 +5219,9 @@ class Game:
         for i,(label,key,scale) in enumerate(rows):
             d.text(580,195+i*27,f'{label:<20}{fmt(m[key],scale):>11}{fmt(average.get(key) if average else None,scale):>12}')
         if average is None:
-            if isinstance(info,dict): note = f'Averages appear once {REPORT_MIN_COMMANDERS} skippers have played 10+ minutes in this period ({info.get("commanders",0)} so far).'
+            if isinstance(info,dict): note = f'Averages need {REPORT_MIN_COMMANDERS} skippers with 10+ minutes this period ({info.get("commanders",0)} so far).'
             elif self.market_client is None: note = 'Averages need an online connection.'
-            else: note = 'Averages arrive from the server shortly.'
+            else: note = 'Averages coming from the server.'
             for j,line in enumerate(textwrap.wrap(note,44)): d.text(580,340+j*25,line,dim)
         else: d.text(580,340,f'Average of {info["commanders"]} skippers.',dim)
 
@@ -5229,11 +5231,11 @@ class Game:
             for part in textwrap.wrap(line,90):
                 if y > 610: break
                 d.text(45,y,part,GOLD); y += 25
-        d.text(45,630,'LEFT / RIGHT changes the period. Records start from version 0.9.2. BACKSPACE returns.',dim)
+        d.text(45,630,'LEFT / RIGHT: period. Records from v0.9.2. BACKSPACE back.',dim)
 
     def draw_notepad(self):
         d = self.d
-        d.text(35,85,'NOTES / YOUR PERSONAL NOTEPAD',GOLD)
+        d.text(35,85,'NOTES',GOLD)
         d.rect(35,130,BOX_W,465,GREEN)
         lines = []
         for paragraph in self.p.notes.split('\n'): lines.extend(textwrap.wrap(paragraph,89) or [''])
@@ -5243,12 +5245,12 @@ class Game:
         for i,line in enumerate(shown):
             if self.notes_scroll == 0 and i == len(shown)-1: self.text_cursor(45,140+i*25,line,(160,225,213))
             else: d.text(45,140+i*25,line)
-        d.text(35,615,f'{len(self.p.notes)}/4000 characters. Typing appends; arrows scroll; ENTER adds a line.')
+        d.text(35,615,f'{len(self.p.notes)}/4000 characters. Arrows scroll; ENTER new line.')
 
     def open_hub(self, target):
         base = self.session_mode()
         if base not in ('market','flight','cruise','dead'):
-            self.message = 'Wait until transit finishes before opening ship services.'
+            self.message = 'Wait for transit to finish.'
             return
         if self.mode == target:
             self.mode = getattr(self,target+'_return')
@@ -5266,7 +5268,7 @@ class Game:
             return
         base = self.session_mode()
         if base not in ('market','flight','cruise'):
-            self.message = 'Navigation is available while docked or flying.'
+            self.message = 'Nav works docked or flying.'
             return
         self.mode = base
         self.key(ord('g'))
@@ -5285,7 +5287,7 @@ class Game:
         d.text(35,85,'VMS / VESSEL MANAGEMENT SYSTEM',GOLD)
         for i,line in enumerate([f'Hull {p.hull:.0f}% / Shields {self.shield:.0f}%',
                                  f'Fuel {tank_text(p.fuel)}',
-                                 f'Cargo {sum(p.cargo)} t aboard / {hold_text(p)} / Mass {p.mass_factor:.2f}',
+                                 f'Cargo {crates(sum(p.cargo))} aboard / {hold_text(p)} / Mass {p.mass_factor:.2f}',
                                  f'Maintenance wear {p.maintenance:.0f}% / Flights since service {p.flights_since_service}',
                                  f'Front laser: {LASER_NAMES[p.laser]} / Rear: '+(LASER_NAMES[p.rear_laser] if 'rear' in p.equipment else 'no mount'),
                                  f'AGMs {p.missiles}/{MAX_MISSILES} / Mines {p.mines}/{MAX_MINES}',
@@ -5297,8 +5299,8 @@ class Game:
         if self.vms_return == 'market':
             d.text(45,535,f'Fuel {fuel_price_text(fuel_price(p.system))} (sells for {fuel_price_text(fuel_price(p.system)*3//4)}). Refill {p.fuel_cost()} cr / Service {p.service_cost()} cr')
         else:
-            d.text(45,535,'Fuel, station repairs and fitting require docking. Field engineering remains available.')
-        d.text(45,625,'BACKSPACE returns. 1 opens Nav. 8 opens engineering. D Licence. N Registry.')
+            d.text(45,535,'Dock for fuel, repairs and fitting. Field engineering: 8.')
+        d.text(45,625,'BACKSPACE back. 1 Nav. 8 Engineering. D Licence. N Registry.')
 
     def open_utility(self, target):
         if target == 'help':
@@ -5322,7 +5324,7 @@ class Game:
         self.release_mouse()
         self.alert = None
 
-    RENAME_ONLINE = 'Online, names are registered at the STA registry: VMS, then N.'
+    RENAME_ONLINE = 'Online, rename at the STA registry: VMS, then N.'
 
     def menu_actions(self):
         return [
@@ -5348,14 +5350,14 @@ class Game:
     def draw_menu(self):
         d = self.d
         d.text(35,85,'GAME MENU',GOLD)
-        d.text(35,125,'UP / DOWN selects. ENTER opens. BACKSPACE returns. ESC saves and closes.')
+        d.text(35,125,'UP / DOWN select. ENTER open. BACKSPACE back. ESC saves and closes.')
         remote = getattr(self,'remote_save',None)
         status_color = RED if remote and remote.conflicted else GOLD if remote and 'unavailable' in remote.status else GREEN
         if remote and remote.update_required: status_color = GOLD
-        d.text(35,155,(remote.update_required or remote.status) if remote else 'Offline game: saved on this computer, never counts online.' if self.unsaved else 'Offline game: progress saved on this laptop.',status_color)
+        d.text(35,155,(remote.update_required or remote.status) if remote else 'Offline game: saved here, never counts online.' if self.unsaved else 'Offline game: saved on this laptop.',status_color)
         presence = getattr(self,'presence',None)
         if presence: d.text(35,180,presence.status+(' · '+self.market_client.status if self.market_client else ''),(140,185,255))
-        descriptions = ['Save current state and close','Key bindings and flight help','Your saved private notes','Bug reports and suggestions','Check for game updates','Toggle display size','Beeps for danger; warnings still show','Name shown on your status panel','Who you are and how to play']
+        descriptions = ['Save current state and close','Keys and flight help','Your private notes','Bug reports and suggestions','Check for game updates','Toggle display size','Danger beeps','Your status panel name','The opening pages']
         for i,description in enumerate(descriptions):
             x,y = self.menu_item_position(i)
             d.text(x+10,y+42,description,(135,175,185))
@@ -5418,7 +5420,7 @@ class Game:
             if self.mode == 'comms': self.leave_comms_page()
             elif self.mode in COMMS_PAGE_MODES: self.select_page('comms')
             elif self.mode in COMMS_PANEL_MODES: self.toggle_comms_page()   # docked: the full page, as Ctrl+5
-            else: self.message = 'The comms panel opens in the cockpit or docked: 0 Home, then 5. Ctrl+5 opens the full comms page.'
+            else: self.message = 'Comms: 0 Home, then 5. Ctrl+5 full page.'
         elif n == 6:
             if self.mode == 'trades': self.mouse_back(); return
             if self.mode != 'money': self.open_hub('money')
@@ -5436,7 +5438,7 @@ class Game:
     # ---- the middle screen: seven pages the pilot picks; a page that needs you lights in the mode list
     def middle_key(self, k):
         if MIDDLE_KEYS[k]: return self.turn_page(MIDDLE_KEYS[k])
-        if not self.middle.jump(): self.message = 'Nothing needs you: no page is lit. [ and ] turn the pages.'
+        if not self.middle.jump(): self.message = 'No page is lit. [ and ] turn pages.'
         self.page_turned()
 
     def turn_page(self, delta):
@@ -5778,7 +5780,7 @@ class Game:
             number,name = c['number'],clean(c.get('name'))
             rows.append(dict(text=f'{name}  {number}',number=number,name=name,actions=[('Block',lambda n=number,m=name:self.comms_block(n,m)),
                                                                 ('Report',lambda n=number:self.comms_report(n,view))]))
-        if not contacts: note('No contacts yet. Offer your number to a pilot nearby, or type one in.')
+        if not contacts: note('No contacts yet. Offer your number nearby, or type one in.')
         requests = [r for r in view['requests'] if comms_number(r.get('number'))]
         if requests:
             head('CONTACT REQUESTS')
@@ -5837,7 +5839,7 @@ class Game:
     def acknowledge_selected_call(self):
         ship = self.disabled_ship
         if 'dsc' not in self.p.equipment or not ship or 'ident' not in ship:
-            self.message = 'COMMS: no DSC alert to acknowledge. Player calls carry their system: fly there to help.'
+            self.message = 'COMMS: no DSC alert to acknowledge. For pilot calls, fly to their system.'
             return
         self.acknowledge_distress()
 
@@ -5862,7 +5864,7 @@ class Game:
         if self.comms_tab == 1: self.draw_comms_log(view); self.draw_comms_page_typing(view)
         elif self.comms_tab == 2: self.draw_comms_contacts(view)
         elif self.comms_tab == 3: self.draw_comms_distress(view)
-        elif self.comms_tab == 4: d.text(45,160,'No missions yet. Missions come with the Trade Dog licence.',GREEN)
+        elif self.comms_tab == 4: d.text(45,160,'No missions yet. They come with the Trade Dog Licence.',GREEN)
         elif self.comms_tab == 5: d.text(45,160,'No information requests yet.',GREEN)
         elif self.comms_tab == 6: d.text(45,160,'No traffic.',GREEN)
         self.comms_page_buttons = list(self.buttons)
@@ -5932,7 +5934,7 @@ class Game:
         if not messages: return
         message = messages[len(messages)-1-max(0,min(self.comms_log_select,len(messages)-1))]
         if type(message.get('id')) is not int:
-            self.message = 'COMMS: only messages from other pilots can be reported; this one cannot be reported.'
+            self.message = 'COMMS: this cannot be reported (only other pilots\' messages).'
             return
         self.comms_act('report','COMMS: message reported to the operator.',message=message['id'])
 
@@ -5945,7 +5947,7 @@ class Game:
             d.text(410,142,'ENTER sends a request; BACKSPACE on empty cancels.',dim)
         else:
             self.mouse_button(35,138,170,'Type a number',action=self.start_number_typing)
-            d.text(220,142,'Got a number elsewhere? N types it in and sends a contact request.',dim)
+            d.text(220,142,'N types a number and sends a contact request.',dim)
         rows = self.comms_contact_rows(view)
         selectable = [i for i,row in enumerate(rows) if row['actions']]
         if selectable: self.comms_select %= len(selectable)
@@ -5973,9 +5975,9 @@ class Game:
         d,dim,ship = self.d,(135,175,185),self.disabled_ship
         y = 145
         if 'dsc' not in self.p.equipment:
-            d.text(45,y,'No DSC comms console fitted. Outfitting sells one at mech level 3+ stations.',GOLD)
+            d.text(45,y,'No DSC comms console fitted. Outfitting sells one at mech level 3+.',GOLD)
         elif not ship or 'ident' not in ship:
-            d.text(45,y,'No DSC distress alerts received. The console listens while you fly.',GREEN)
+            d.text(45,y,'No DSC alerts yet. It listens while you fly.',GREEN)
         else:
             reach,bearing = self.distress_bearing(ship['object'])
             ago = max(0,time.time()-ship['sent'])
@@ -5989,7 +5991,7 @@ class Game:
                 d.text(55,y+i*30,f'{label:<20}',dim); d.text(330,y+i*30,value,RED if label == 'Nature of distress' else GREEN)
             y += len(rows)*30
             if not ship['acknowledged']: self.mouse_button(45,y,190,'Acknowledge',action=self.acknowledge_selected_call)
-            d.text(250,y+4,'ENTER acknowledges and tracks the vessel. Fly there, then N hails it.',GOLD)
+            d.text(250,y+4,'ENTER acknowledges and tracks. Fly there; N hails.',GOLD)
             y += 40
         d.text(45,y+10,'CALLS ON THE AIR (distress and urgency)',GOLD)
         calls = self.comms_calls(view)
@@ -6146,7 +6148,7 @@ class Game:
             elif k == ord('d'): self.mode = 'licence'; self.keys.clear()
             elif k == ord('n'): self.open_registry()
             elif k in (ord('f'),ord('k'),ord('r'),ord('u'),ord('l')):
-                if self.vms_return != 'market': self.message = 'Dock before using station vessel services.'
+                if self.vms_return != 'market': self.message = 'Dock first.'
                 elif k == ord('f'): self.message = self.p.refuel(); self.checkpoint()
                 elif k == ord('k'): self.message = self.p.sell_fuel(); self.checkpoint()
                 elif k == ord('r'): self.message = self.p.repair(); self.checkpoint()
@@ -6163,11 +6165,11 @@ class Game:
             if k in (27,ord('9')): self.mode = self.money_return
             elif k == ord('6'): self.trades_page,self.mode = 0,'trades'
             elif k == ord('e'): self.mode = 'reports'
-            elif self.money_return != 'market' and k != ord('0'): self.message = 'Dock at a station to use Money services.'
+            elif self.money_return != 'market' and k != ord('0'): self.message = 'Dock first.'
             elif k == ord('1'): self.mode = 'bank'
             elif k == ord('2'):
                 if self.exchange_available(): self.mode = 'exchange'
-                else: self.message = 'Dock at a station to use a Crymto exchange.'
+                else: self.message = 'Dock to use the Crymto exchange.'
             elif k == ord('3'): self.mode = 'redeem'
             elif k == ord('4'): self.pay_fines()
             elif k in (ord('5'),ord('j')): self.mode = 'jobs'; self.alert = None
@@ -6189,19 +6191,19 @@ class Game:
             elif k == ord('b'): self.convert_crymto(False)
             return
         if k == ord('c') and self.mode == 'market':
-            if self.selected not in ILLEGAL: self.message = 'Crymto purchases are available for contraband only.'
+            if self.selected not in ILLEGAL: self.message = 'Crymto buys contraband only.'
             else: self.message = self.market_trade(self.selected,True,use_crymto=True); self.checkpoint()
             return
         if k == ord('n') and self.mode == 'market':
             if self.selected not in ILLEGAL or self.p.cargo[self.selected] < 1:
-                self.message = 'Select contraband aboard to negotiate a clean-credit sale.'
+                self.message = 'Select contraband aboard to sell for clean credits.'
             else:
                 self.deal_good,self.mode = self.selected,'trade_deal'
                 self.alert = None
             return
         if k == ord('e') and self.mode in ('market','outfit','bank'):
             if self.exchange_available(): self.mode = 'exchange'; self.alert = None
-            else: self.message = 'Dock at a station to use a Crymto exchange.'
+            else: self.message = 'Dock to use the Crymto exchange.'
             return
         if self.mode == 'feedback':
             if k in (27,ord('0')):
@@ -6283,7 +6285,7 @@ class Game:
                 self.rescue = None
                 self.mode = 'flight'
                 self.keys.clear()
-                self.message = 'Recovery offers declined. No salvage payment made.'
+                self.message = 'Recovery declined. Nothing paid.'
             return
         if k == ord('6') and self.mode in ('flight','cruise'):
             self.open_distress()
@@ -6346,7 +6348,7 @@ class Game:
         if self.mode == 'map':
             if k == ord('i'):
                 system = self.selected_waypoint()['system']
-                if system is None: self.message = 'No planet at these coordinates. Select a named planet for its profile.'
+                if system is None: self.message = 'No planet here. Select a named planet.'
                 else: self.profile_system,self.mode = system,'planet_profile'
             elif k == ord('/'):
 
@@ -6410,7 +6412,7 @@ class Game:
         if self.mode == 'cruise':
             if k == ord('t'):
                 self.arrive(self.p.position, None)
-                self.message = 'Cruise cancelled. Lock a new course or continue from the map.'
+                self.message = 'Cruise cancelled.'
             return
         if self.mode != 'flight': return
         if k == ord('n') and self.mode == 'flight':
@@ -6424,7 +6426,7 @@ class Game:
         if k == ord('4'):
             self.rear_view = not self.rear_view
             self.laser_flash = 0
-            self.message = (f'REAR VIEW - rear {LASER_NAMES[self.p.rear_laser].lower()} ready. V changes it.' if 'rear' in self.p.equipment else 'REAR VIEW - no rear laser mount fitted. Buy one in outfitting.') if self.rear_view else 'FORWARD VIEW.'
+            self.message = (f'REAR VIEW - rear {LASER_NAMES[self.p.rear_laser].lower()} ready. V changes it.' if 'rear' in self.p.equipment else 'REAR VIEW - no rear laser fitted (outfitting).') if self.rear_view else 'FORWARD VIEW.'
             if self.rear_view: self.licence_view('rear')
             return
         if k == ord('5'):
@@ -6444,8 +6446,8 @@ class Game:
                 self.cloaked = False
                 self.cancel_surrender('mine deployed.')
                 self.mine_objects.append([0.,0.,-40.,1.5,75.,'player'])
-                self.message = 'Mine deployed astern. Arming in 1.5 seconds. Keep clear!'
-            else: self.message = 'No mines aboard. Buy them in outfitting.'
+                self.message = 'Mine laid. Arms in 1.5s. Keep clear!'
+            else: self.message = 'No mines aboard (outfitting).'
         if k == ord('z'):
             if 'jammer' not in self.p.equipment: self.message = 'Signal jammer not fitted.'
             elif self.jammer_cooldown > 0: self.message = f'Jammer cooling down: {self.jammer_cooldown:.0f}s.'
@@ -6470,7 +6472,7 @@ class Game:
             self.guidance_fresh = self.course_assist   # the first update refuses a target behind, the station too
             self.autodock = False
             if self.course_assist:
-                self.message = 'Approach guidance ON. You control throttle and roll; request docking clearance.'
+                self.message = 'Approach guidance ON. You set throttle and roll; request clearance.'
             else: self.message = 'Approach guidance OFF.'
         if k == ord('p'):
             self.nav = 'planet'
@@ -6481,17 +6483,17 @@ class Game:
             if k in (UP,DOWN,LEFT,RIGHT): self.course_assist = False
         if k == ord('d'):
             if self.p.deep_space:
-                self.message = 'No station here. Use 2 (Nav) to lock a planet.'
+                self.message = 'No station here. Lock a planet in Nav (1).'
                 return
             self.nav = 'station'
-            self.message = 'Fly through slot: centre +/-14m, height +/-6m, roll +/-14deg, speed 1-25.'
+            self.message = 'Slot: centre +/-14m, height +/-6m, roll +/-14deg, speed 1-25.'
         if k == ord('c'): self.autopilot_key()
         if k == ord('v'):
             # Each laser you own sits on one mount at a time; the basic burst laser is fitted to both.
             p = self.p
             if self.rear_view:
                 if 'rear' not in p.equipment:
-                    self.message = 'No rear laser mount fitted. Buy one in outfitting.'
+                    self.message = 'No rear laser fitted (outfitting).'
                     return
                 available = [name for name in LASERS if name == 'pulse' or (name in p.equipment and name != p.laser)]
                 p.rear_laser = available[(available.index(p.rear_laser)+1)%len(available)] if p.rear_laser in available else 'pulse'
@@ -6502,7 +6504,7 @@ class Game:
             self.message = LASER_NAMES[p.laser] + ' selected.'
         if k == ord('m'):
             if not self.enemy: self.message = 'No hostile target.'
-            elif not self.p.missiles: self.message = 'No missiles. Buy replacements at a station.'
+            elif not self.p.missiles: self.message = 'No missiles (outfitting).'
             else:
                 self.cloaked = False
                 self.cancel_surrender('missile fired.')
@@ -6511,7 +6513,7 @@ class Game:
                 self.message = 'Missile away! Tracking target.'
         if k == ord('a'):
             self.nav = 'asteroid'
-            self.message = 'Asteroid beacon selected. V selects laser; SPACE fires; O scoops nearby ore.'
+            self.message = 'Asteroids selected. V laser, SPACE fire, O scoop.'
         if k == ord('j'):
             self.nav = 'sun'
             self.message = f'Sun beacon. With an ECS: skim below {SCOOP_ALTITUDE} m altitude at speed {SCOOP_SPEEDS[0]}-{SCOOP_SPEEDS[1]}; watch heat!'
@@ -6550,7 +6552,7 @@ class Game:
                 try: position = [float(n) for n in self.map_text.replace(',',' ').split()]
                 except ValueError: position = []
                 if not valid_coordinates(position):
-                    self.message = 'Enter X,Y between 0 and 10, for example 4.5,6.2.'
+                    self.message = 'Enter X,Y from 0 to 10, e.g. 4.5,6.2.'
                     return
                 self.map_cursor = position
                 self.cursor_mode = True
@@ -6569,17 +6571,17 @@ class Game:
         if self.p.deep_space: self.message = 'No station in deep space.'; return
         if 'docking' not in self.p.equipment: self.message = 'Buy an autopilot in outfitting (U).'; return
         if self.broken_down: self.message = 'Drive disabled. Engineering 8 or distress Ctrl+E.'; return
-        if self.enemy: self.message = 'Autopilot unavailable: under attack. Clear hostile contact first.'; return
+        if self.enemy: self.message = 'Autopilot unavailable: under attack.'; return
         if self.jump_charge:
             self.autopilot_armed = True
-            self.message = 'Autopilot armed: it takes over when you arrive.'
+            self.message = 'Autopilot armed: takes over on arrival.'
             return
         _,port,(_,_,z) = self.docking_port()
         distance = math.sqrt(sum(v*v for v in port['position']))
         if distance <= AUTOPILOT_HANDOVER:   # today's checks, unchanged in meaning
             if z <= 65 and stations.approach_angle(port) > stations.APPROACH_CONE:
                 self.message = 'Autopilot: line up with a port first (within 30°).'; return
-            if z <= 65: self.message = 'Autopilot: too close to the port. Back off first.'; return
+            if z <= 65: self.message = 'Autopilot: too close to the port. Back off.'; return
             if not self.docking_permitted(): self.message = 'Docking refused: wanted status.'; return
             if not self.autopilot_permitted():
                 self.message = 'Autopilot: '+self.AUTOPILOT_HOLD_TEXT.get(self.autopilot_hold_reason(),'docking refused.'); return
@@ -6623,7 +6625,7 @@ class Game:
         return 'refused'
 
     AUTOPILOT_HOLD_TEXT = dict(arrest='docking here means arrest. R to surrender, then D.',
-                               hostile='this station is hostile. Docking means surrender or settlement — R if you choose to.')
+                               hostile='station hostile. Docking means surrender or settlement (R).')
 
     def autopilot_hold(self, where='at the approach point'):
         """Stopped short of the station, refused: say why, once. Facing arrest or a hostile station's terms it hands
@@ -6758,43 +6760,43 @@ class Game:
         cost = self.jump_fuel_to(w)
         allowed = self.mode == 'flight' or (self.mode == 'map' and self.map_return == 'flight')
         if not allowed:
-            self.message = 'Launch, or cancel cruise, before charging hyperspace.'
+            self.message = 'Launch or cancel cruise first.'
         elif dist < .001: self.message = 'Already at that coordinate.'
         elif cost > self.p.fuel:
             cruise = dist*.25*self.p.mass_factor
             self.message = (f'Jump requires {litres(cost)} of fuel; aboard {litres(self.p.fuel)}. '
-                            +(f'T cruises there for {litres(cruise)} (slower), or refuel at a station.' if cruise <= self.p.fuel else 'Refuel at a station (2 VMS) or skim a sun.'))
+                            +(f'T cruise: {litres(cruise)}, slower; or refuel.' if cruise <= self.p.fuel else 'Refuel (2 VMS) or skim a sun.'))
         elif not self.p.deep_space and (station := math.sqrt(sum(v*v for v in self.station))) < PATROL_RADIUS:
             # Station mass lock: you must leave the patrolled space before jumping.
-            self.message = f'Hyperspace blocked by station mass lock. Fly beyond {PATROL_RADIUS:,} m (now {station:,.0f} m).'
+            self.message = f'Station mass lock: fly beyond {PATROL_RADIUS:,} m (now {station:,.0f} m).'
         else:
             destination = dict(name=w['name'],position=w['position'][:],system=w['system'])
             self.jump_charge = dict(destination=destination,cost=cost,held=0.)
             self.mode = 'flight'
             self.autopilot_armed = self.autopilot_armed or self.autodock   # on through the jump, flying on arrival
             self.autodock = False
-            self.message = 'Hold H: hyperspace in 3 seconds. Release to cancel.'+(' Autopilot armed.' if self.autopilot_armed else '')
+            self.message = 'Hold H 3 seconds to jump. Release cancels.'+(' Autopilot armed.' if self.autopilot_armed else '')
 
     def begin_cruise(self):
         if self.broken_down:
             self.message = 'Drive disabled. Engineering 8 or distress Ctrl+E.'
             return
         if self.mode == 'map' and self.map_return not in ('flight','cruise'):
-            self.message = 'Launch before beginning interstellar cruise.'
+            self.message = 'Launch first.'
             return
         w = self.p.waypoint
-        if not w: self.message = 'Lock a course in Navigation first.'; return
+        if not w: self.message = 'Lock a course in Nav first.'; return
         dist = galactic_distance(self.p.position,w['position'])
         cost = dist*.25*self.p.mass_factor
         if dist < .001: self.message = 'Already at that coordinate.'; return
         if cost > self.p.fuel: self.message = f'Cruise requires {litres(cost)} of fuel.'; return
-        if self.enemy: self.message = 'Clear hostile contact before beginning cruise.'; return
+        if self.enemy: self.message = 'No cruise under attack.'; return
         self.cruise = dict(start=self.p.position[:],destination=dict(w),distance=dist,
                            elapsed=0.,duration=dist*CRUISE_SECONDS_PER_LY*self.p.mass_factor,
                            fuel=cost)
         self.cloaked = False
         self.mode = 'cruise'
-        self.message = 'Interstellar cruise. T cancels; 2 map. Hyperspace is faster but costs more fuel.'
+        self.message = 'Cruising. T cancels; 1 map.'
         self.keys.clear()
 
     def update_cruise(self, dt):
@@ -6913,7 +6915,7 @@ class Game:
             if self.map_input == 'search':
                 matches = [s[0] for s in SYSTEMS if self.map_text.casefold() in s[0].casefold()]
                 d.text(30,645,'Matches: '+', '.join(matches),GREEN)
-            else: d.text(30,645,'Range 0..10 on both axes. ENTER locks; click Back to cancel.')
+            else: d.text(30,645,'0 to 10 each. ENTER locks; Back cancels.')
         else:
             d.text(30,610,'Selection: '+('free coordinate cursor' if self.cursor_mode else 'planet list'))
             d.text(30,645,'Locked: '+(p.waypoint['name'] if p.waypoint else 'none'))
@@ -6923,7 +6925,7 @@ class Game:
         for event in self.station_events():
             if event['system'] == system: return f'{event["title"].upper()}: {event["effect"]}.'
         report = self.economy_report(system)
-        if not report: return 'Station economy: waiting for market news.'
+        if not report: return 'Economy: awaiting market news.'
         ships = round(report['ships'])
         return (f'{report["population"]:.1f} bn people, {economy.prosperity_label(report["prosperity"]).lower()}, '
                 f'{ships} ship{"" if ships == 1 else "s"} trading.')
@@ -7052,7 +7054,7 @@ class Game:
     def toggle_radar_range(self):
         """Ctrl+L / RANGE: the long-range scanner switches the radar between 2.5 and 25 km."""
         if 'lrscan' not in self.p.equipment:
-            self.message = 'Long-range scanner required (outfitting, mech level 6).'
+            self.message = 'Long-range scanner needed (outfitting, mech level 6).'
             return
         self.radar_range = SCANNER_RANGE if self.radar_range == LONG_RANGE else LONG_RANGE
         self.message = (f'Radar: long range, {LONG_RANGE//1000} km. Distress calls show at their true range.' if self.radar_range == LONG_RANGE
@@ -7119,7 +7121,7 @@ class Game:
         _,kind,obj,label = min(choices,key=lambda contact:contact[0])
         if kind in ('ship','disabled','player','trader'):
             self.ship_target = obj
-            self.message = label+' selected. Direction marker tracks this ship; 5 clears selection.'
+            self.message = label+' selected and tracked. 5 clears.'
             self.licence_view('target')
         elif kind == 'object':
             self.nav = 'object'
@@ -7266,14 +7268,14 @@ class Game:
         if not charge: return
         if self.mode != 'flight' or ord('h') not in self.keys:
             self.jump_charge = None
-            self.message = 'Hyperspace cancelled. Hold H continuously for 3 seconds.'
+            self.message = 'Hyperspace cancelled. Hold H for 3 seconds.'
             self.autopilot_jump_cancelled()
             return
         charge['held'] = min(3,charge['held']+dt)
         if charge['held'] < 3: return
         if self.p.fuel < charge['cost']:
             self.jump_charge = None
-            self.message = 'Hyperspace cancelled: insufficient fuel at ignition.'
+            self.message = 'Hyperspace cancelled: not enough fuel.'
             self.autopilot_jump_cancelled()
             return
         self.p.fuel = round(self.p.fuel-charge['cost'],5)
@@ -7347,7 +7349,7 @@ class Game:
             if k: f[0],f[1],f[2] = f[0]*k,f[1]*k,f[2]*k
             else: f[2] = SCOOP_RANGE+40
             bounced = True
-        if bounced: self.message = 'Bounced off the hull. Bring it in below the nose.'
+        if bounced: self.message = 'Bounced off the hull. Bring it below the nose.'
         return bounced
 
     def auto_scoop_ore(self, dt=0.):
@@ -7372,8 +7374,8 @@ class Game:
         canister = len(fragment) > 4 and fragment[4] == 'canister'
         self.p.add_cargo(good)
         self.fragments.remove(fragment)
-        what = f'canister: 1 t of {GOODS[good].lower()}' if canister else f'1 t of {GOODS[good].lower()}'
-        self.message = f'Scooped {what}. {self.p.cargo[good]} t aboard, hold {sum(self.p.cargo)}/{self.p.capacity} t.'
+        what = f'canister: 1 crate of {GOODS[good].lower()}' if canister else f'1 crate of {GOODS[good].lower()}'
+        self.message = f'Scooped {what}. {crates(self.p.cargo[good])} aboard, hold {sum(self.p.cargo)}/{crates(self.p.capacity)}.'
         self.licence_skill('scooping')
 
     def scoop(self):
@@ -7383,10 +7385,10 @@ class Game:
             return
         status = self.ore_status()
         if status is None or status[0] >= SCOOP_RANGE: self.message = f'Fly within {SCOOP_RANGE} m of an ore fragment.'
-        elif not status[2] and 'BELOW' in status[1]: self.message = 'Bring it in below the nose.'
+        elif not status[2] and 'BELOW' in status[1]: self.message = 'Bring it below the nose.'
         elif sum(self.p.cargo) >= self.p.capacity: self.message = 'Cargo hold full.'
         elif abs(self.speed) > 50: self.message = 'Slow below 50 to collect ore.'
-        else: self.message = f'Drawing in ore: {status[1].split()[-1]}. Hold course; each tonne takes {SCOOP_SECONDS:.0f} s.'
+        else: self.message = f'Drawing in ore: {status[1].split()[-1]}. Hold course; each crate takes {SCOOP_SECONDS:.0f} s.'
 
     def project(self, obj):
         x,y,z = obj[:3]
@@ -7437,7 +7439,7 @@ class Game:
         if self.mode == 'departure':
             self.departure_remaining = max(0,self.departure_remaining-dt)
             if self.departure_remaining == 0:
-                self.message = 'Departure clearance granted. L launches; Cancel stays docked.'
+                self.message = 'Departure clearance granted. L launches.'
                 self.radio('STATION CONTROL',text='Departure clearance granted.')
             return
         if self.mode in ('flight','cruise'): self.rescue_cooldown = max(0,self.rescue_cooldown-dt)
@@ -7446,7 +7448,7 @@ class Game:
             if self.arrival['remaining'] <= 0: self.arrival = None
         if self.jump_charge and (self.mode != 'flight' or ord('h') not in self.keys):
             self.jump_charge = None
-            self.message = 'Hyperspace cancelled: H released or cockpit focus lost.'
+            self.message = 'Hyperspace cancelled: H released.'
             self.autopilot_jump_cancelled()
         if self.mode == 'hyperspace':
             self.jump_warp['elapsed'] += dt
@@ -7460,7 +7462,7 @@ class Game:
                     if self.p.deep_space: self.message += ' Autopilot off: no station in deep space.'
                     else:
                         self.autopilot_engage()
-                        self.message += ' Autopilot engaged: flying you in. D or manual controls cancel.'
+                        self.message += ' Autopilot flying you in. D or controls cancel.'
                 self.herbert_event('jumped')
                 self.licence_skill('jump')
             return
@@ -7474,10 +7476,10 @@ class Game:
             if self.docking_pending == 0:
                 if self.arrest_pending():
                     self.dock_clearance = 120
-                    self.message = 'STATION CONTROL: clearance to surrender. You will be ARRESTED on docking.'; self.radio('STATION CONTROL','safety')
+                    self.message = 'STATION CONTROL: cleared to surrender. You will be ARRESTED on docking.'; self.radio('STATION CONTROL','safety')
                 elif self.station_allows():
                     self.dock_clearance = 120
-                    self.message = 'Docking clearance granted for 120 seconds.'
+                    self.message = 'Docking clearance granted: 120s.'
                     self.radio('STATION CONTROL')
                     self.herbert_event('clearance')
                 else: self.message = 'Docking clearance refused: wanted status.'; self.radio('STATION CONTROL','safety')
@@ -7489,7 +7491,7 @@ class Game:
                 self.autodock = self.autopilot_armed = False
                 self.jump_charge = None
                 self.speed = 0
-                self.message = 'DRIVE BREAKDOWN. Engineering 8 for repairs, or Ctrl+E for rescue.'
+                self.message = 'DRIVE BREAKDOWN. 8 repair, Ctrl+E rescue.'
         self.update_station_security(dt)
         self.assist_spawn_timer -= dt
         if self.assist_spawn_timer <= 0 and self.disabled_ship is None and self.enemy is None and math.sqrt(sum(v*v for v in self.station)) > 1000:
@@ -7579,7 +7581,7 @@ class Game:
             fresh,self.guidance_fresh = self.guidance_fresh,False
             if target is None or remote or (target[2] <= 0 and (fresh or not label.startswith('STATION / PORT'))):
                 self.course_assist = False
-                self.message = 'Guidance unavailable: use H/T for a galaxy course, or select a local target ahead.'
+                self.message = 'Guidance needs a local target ahead.'
             else:
                 x,y,z = self.guidance_aim(target,label)
                 c,s = math.cos(self.roll),math.sin(self.roll)
@@ -7599,7 +7601,7 @@ class Game:
         self.p.fuel = max(0,self.p.fuel-required)
         if self.p.fuel == 0 and not self.broken_down:
             self.autodock = False
-            self.message = 'Fuel exhausted. Press Ctrl+E for a distress call and recovery offers.'
+            self.message = 'Fuel exhausted. Ctrl+E: distress call.'
         ship_previous = []
         if self.enemy: ship_previous.append(('enemy',self.enemy,self.enemy[:3]))
         # The enemy's true motion this frame is its motion relative to you plus your own (dx,dy,dz): the relative
@@ -7630,7 +7632,7 @@ class Game:
                 self.speed = 0
                 self.autodock = False
                 self.course_assist = False
-                self.message = 'Station contact! Use Ctrl+F fine steering; centre slot, roll within +/-14deg, speed 1-25; request clearance with R.'
+                self.message = 'Station contact! Ctrl+F fine steering; centre slot, roll +/-14deg, speed 1-25; R clearance.'
                 if self.mode == 'dead': return
         # Rocks can damage the ship; fragments drift past if not collected.
         for rock in self.asteroids[:]:
@@ -7654,11 +7656,11 @@ class Game:
         if sun_range < 600:
             old_heat = self.heat
             self.heat = min(120,self.heat + (6 if sun_range > 250 else 30)*(.6 if self.shield > 0 else 1)*dt)
-            if old_heat < 70 <= self.heat: self.message = 'THERMAL WARNING: shield protection degrading. Leave the sun before shields fail!'
-            if old_heat < 90 <= self.heat: self.message = 'THERMAL WARNING: temperature tolerance exceeded! Turn away from the sun!'
+            if old_heat < 70 <= self.heat: self.message = 'THERMAL WARNING: shields degrading. Leave the sun!'
+            if old_heat < 90 <= self.heat: self.message = 'THERMAL WARNING: overheating! Turn away from the sun!'
             if self.scoop_status()[0] == 'collecting':
                 if self.p.fuel < TANK and not self.message.startswith('Sun skimming'):
-                    self.message = 'Sun skimming: collecting fuel. Turn away before overheating!'
+                    self.message = 'Sun skimming: collecting fuel. Watch the heat!'
                 self.p.fuel = min(TANK,self.p.fuel+0.15*dt)
             if self.heat > 70: self.damage((2+(self.heat-70)*.25)*dt)
             if self.mode == 'dead': return
@@ -7669,20 +7671,20 @@ class Game:
         if self.enemy and self.enemy_kind == 'pirate' and patrolled:
             self.enemy = self.enemy_model = self.enemy_facing = self.enemy_up = self.ship_target = None
             self.spawn = 24
-            self.message = 'Pirate breaks off: you are inside the station patrol zone.'
+            self.message = 'Pirate breaks off: station patrol zone.'
         if self.spawn <= 0 and not self.enemy and self.station[2] > 450:
             if self.p.fine > 0 and random.random() < .5 and self.p.station_police_remaining[self.p.system] > 0 and not self.p.deep_space:
                 self.dispatch_station_police()
             elif patrolled: self.spawn = 5
             elif self.p.charter and random.random() < CHARTER_ESCORT:
                 self.spawn = 30
-                self.notice('Charter patrol: a pirate turned away from you. The Newcomer Charter protects you until Operator rank.')
+                self.notice('Charter patrol turned a pirate away (until Operator rank).')
             else:
                 self.enemy_kind = 'pirate'
                 self.enemy = [random.uniform(-120,120),random.uniform(-70,70),-850. if random.random()<.3 else 850.,6,0.]
                 self.dress_enemy()
                 self.pirate_tailing,self.pirate_passing = 0.,False
-                self.message = 'Hostile contact! SPACE lasers; M missile. On your tail? Brake hard to make it overshoot.'
+                self.message = 'Hostile contact! SPACE lasers, M missile. On your tail? Brake hard.'
                 self.radio('UNKNOWN SHIP','routine',random.choice(PIRATE_TAUNTS))
                 self.checkpoint()
         if self.enemy:
@@ -7706,7 +7708,7 @@ class Game:
                 braked = self.speed <= PIRATE_BRAKE
                 if braked or self.pirate_tailing >= PIRATE_PASS:
                     self.pirate_passing,self.pirate_tailing = True,0.
-                    self.message = 'You braked hard: the pirate overshoots. Get it in your sights!' if braked else 'The pirate makes a firing pass and overshoots ahead of you.'
+                    self.message = 'The pirate overshoots. Get it in your sights!' if braked else 'The pirate makes a firing pass and overshoots.'
             elif e[2] >= 0: self.pirate_tailing = 0.
             self.npc_mine_timer -= dt
             if self.npc_mine_timer <= 0 and e[2] > 200 and self.enemy_kind == 'pirate':
@@ -7734,7 +7736,7 @@ class Game:
     def fire_laser(self):
         if self.rear_view and 'rear' not in self.p.equipment:
             self.cooldown = .3
-            self.message = 'No rear laser mount fitted. U opens outfitting when docked.'
+            self.message = 'No rear laser fitted (outfitting).'
             return
         self.cloaked = False
         self.cancel_surrender('weapons fired.')
@@ -7756,7 +7758,7 @@ class Game:
         if not hits: return
         _,kind,obj = min(hits,key=lambda hit:hit[0])
         if kind == 'player':
-            self.message = 'Shared-universe test: player combat is not enabled yet.'
+            self.message = 'Player combat is not enabled yet.'
         elif kind == 'ship':
             obj[3] -= power
             if obj[3] <= 0: self.destroy_enemy()
@@ -7770,7 +7772,7 @@ class Game:
                 self.p.kills += 1
                 lawful = not self.p.deep_space and PROFILES[self.p.system][0] not in ('Lawless','Wartorn')
                 if lawful: self.p.fine += 100
-                self.message = 'Disabled ship destroyed: cargo canisters spilled.'+(' Attacking a helpless vessel: 100 cr fine.' if lawful else ' Fly slowly to scoop them.')
+                self.message = 'Disabled ship destroyed: cargo canisters spilled.'+(' 100 cr fine.' if lawful else ' Fly slowly to scoop.')
                 self.checkpoint()
             else: self.disabled_ship_struck()
         elif kind == 'trader':
@@ -7825,12 +7827,12 @@ class Game:
 
     def resale_hint(self, good, paid):
         """After a purchase: the best sale known within a full tank and the profit a tonne, or a plain warning."""
-        if solar_flare(): return ' (Solar flare: no price signal to check a resale.)'
+        if solar_flare(): return ' (Solar flare: no resale prices.)'
         best = self.best_sale_in_range(good)
         if best is None or best[0] <= paid:
-            return f' WARNING: no buyer within a full tank is known to pay more than {paid} cr.'
+            return f' WARNING: no known buyer in range pays over {paid} cr.'
         price,system = best
-        return f' Best known sale: {price} cr at {SYSTEMS[system][0]} (+{price-paid}/t).'
+        return f' Best known sale: {price} cr at {SYSTEMS[system][0]} (+{price-paid} a crate).'
 
     def update_market(self):
         """Advance bot trading and station economies, keep prices tied to station stock, and show traders at this station."""
@@ -7866,10 +7868,10 @@ class Game:
             here,current = self.p.system,{s['id'] for s in self.shipments}
             for s in self.shipments:
                 if s['id'] not in known and s['source'] == here and s['depart'] >= now+self.market_offset-10:
-                    self.notice(f'Trader {s["name"]} launched with {s["n"]} t {GOODS[s["good"]].lower()}.')
+                    self.notice(f'Trader {s["name"]} launched with {crates(s["n"])} of {GOODS[s["good"]].lower()}.')
             for sid,s in known.items():
                 if sid not in current and s['dest'] == here and s['arrive'] <= now+self.market_offset+5:
-                    self.notice(f'Trader {s["name"]} docked and unloaded {s["n"]} t {GOODS[s["good"]].lower()}.')
+                    self.notice(f'Trader {s["name"]} docked and unloaded {crates(s["n"])} of {GOODS[s["good"]].lower()}.')
 
     def station_events(self, now=None):
         """Demand events running now (famine, plague, booms...). The same for every commander."""
@@ -7901,7 +7903,7 @@ class Game:
         now = time.time() if now is None else now
         flare = solar_flare(now)
         here = None if self.p.deep_space else self.p.system
-        items = [dict(text=f'SOLAR FLARE: subnet down, local news only. Back in about {math.ceil(flare/60)} min.',kind='flare',ref=dict(seconds=flare))] if flare else []
+        items = [dict(text=f'SOLAR FLARE: local news only, for about {math.ceil(flare/60)} min.',kind='flare',ref=dict(seconds=flare))] if flare else []
         decrees = (VIEW.get('decrees') or []) if VIEW else []
         items += [dict(text='COUNCIL: '+d['text'],kind='decree',ref=d) for d in reversed(decrees[-6:]) if not flare or d.get('system') == here]
         tally = VIEW.get('tally') if VIEW else None
@@ -7934,7 +7936,7 @@ class Game:
         kind,ref = item['kind'],item['ref']
         if kind == 'flare':
             minutes = math.ceil((ref or {}).get('seconds',0)/60)
-            return ['A solar flare has cut the subnet.','Only local news reaches you.',f'The subnet returns in about {minutes} min.']
+            return ['Solar flare: local news only.',f'Back in about {minutes} min.']
         if kind == 'tally':
             lines = [f'Day {ref.get("day","?")}']
             return lines+['- '+point for point in (ref.get('points') or [])]
@@ -8116,7 +8118,7 @@ class Game:
         obj[3] -= power
         lawful = not self.p.deep_space and PROFILES[self.p.system][0] not in ('Lawless','Wartorn')
         if obj[3] > 0:
-            self.message = f'RADIO, trader {trader["name"]}: "Hold your fire! We are an unarmed freighter."'+(' Lawful space: destroying it means a 100 cr fine.' if lawful else '')
+            self.message = f'RADIO, trader {trader["name"]}: "Hold your fire! We are an unarmed freighter."'+(' Destroying it: 100 cr fine.' if lawful else '')
             self.radio('TRADER '+trader['name'].upper(),'urgency','Hold your fire! We are an unarmed freighter.')
             return
         self.explode(obj)
@@ -8128,7 +8130,7 @@ class Game:
         self.shipments = [x for x in self.shipments if x['id'] != s['id']]
         self.p.kills += 1
         if lawful: self.p.fine += 100
-        self.message = f'Trader {trader["name"]} destroyed: {min(s["n"],5)} canisters of {GOODS[s["good"]].lower()} spilled.'+(' Attacking a freighter: 100 cr fine.' if lawful else ' Fly slowly to scoop them.')
+        self.message = f'Trader {trader["name"]} destroyed: {min(s["n"],5)} canisters of {GOODS[s["good"]].lower()} spilled.'+(' 100 cr fine.' if lawful else ' Fly slowly to scoop.')
         self.checkpoint()
 
     def cut_rock(self, rock, weapon):
@@ -8149,9 +8151,9 @@ class Game:
         self.fragments += [[rock[0]+offset,rock[1]+10,rock[2],good] for offset in (-18,0,18)[:count]]
         self.explode(rock,.7)
         name = GOODS[good].lower()
-        if weapon == 'mining': self.message = f'Asteroid cut cleanly: {count} pieces of {name}. Fly slowly within 260 m to scoop them.'
-        elif count: self.message = f'Asteroid shattered: the laser vaporised most of it, {count} piece{"s" if count > 1 else ""} of {name} left. An asteroid energy weapon keeps more.'
-        else: self.message = f'Asteroid vaporised: the {LASER_NAMES[weapon].lower()} left nothing to scoop. An asteroid energy weapon cuts it cleanly.'
+        if weapon == 'mining': self.message = f'Asteroid cut cleanly: {count} pieces of {name}. Scoop slowly within 260 m.'
+        elif count: self.message = f'Asteroid shattered: {count} piece{"s" if count > 1 else ""} of {name} left. An Asteroid Energy Weapon keeps more.'
+        else: self.message = f'Asteroid vaporised: nothing to scoop. Use an Asteroid Energy Weapon.'
 
     def laser_hit_depth(self, obj, kind):
         if kind == 'station':
@@ -8411,7 +8413,7 @@ class Game:
                 self.mouse_button(720+(i%2)*145,270+(i//2)*38,135,'All' if amount is None else str(amount)+' cr',action=lambda amount=amount:self.choose_bank_amount(amount))
             self.mouse_button(720,346,280,'Set amount' if self.bank_custom is not None else 'Custom amount',action=self.set_custom_bank_amount if self.bank_custom is not None else lambda:setattr(self,'bank_custom',''))
             for i,(label,key) in enumerate([('Deposit',ord('d')),('Withdraw',ord('w')),('Rent bay',ord('r')),('Buy bay',ord('b'))]): self.mouse_button(35+i*255,638,240,label,key)
-            for i,(label,key) in enumerate([('Store 1t',ord('s')),('Retrieve 1t',ord('t')),('Return',ord('9'))]): self.mouse_button(35+i*340,674,320,label,key)
+            for i,(label,key) in enumerate([('Store 1 crate',ord('s')),('Retrieve 1 crate',ord('t')),('Return',ord('9'))]): self.mouse_button(35+i*340,674,320,label,key)
         elif self.mode == 'planet_profile':
             for i,(label,key) in enumerate([('Previous',LEFT),('Next',RIGHT),('Return to map',ord('i'))]):
                 self.mouse_button(35+i*345,674,330,label,key)
@@ -8495,7 +8497,7 @@ class Game:
         if self.mode == 'distress':
             self.rescue = None
             self.mode = 'flight'
-            self.message = 'Recovery offers declined. No salvage payment made.'
+            self.message = 'Recovery declined. Nothing paid.'
         else:
             returns = {'map':'map_return','help':'help_return','updates':'update_return',
                        'menu':'menu_return','notes':'notes_return','rename':'rename_return','choose_name':'choose_name_return','intro':'intro_return','feedback':'feedback_return',
@@ -8515,57 +8517,57 @@ class Game:
     def help_sections(self):
         return [
             ('Keys',[
-                ('Screens: the top bar','1 to 9','1 Nav, 2 VMS, 3 Money, 4 Menu, 5 Comms, 6 Logs, 7 Cargo, 8 Engineering, 9 Help, on every screen. 0 Home. Press again to go back.'),
-                ('Actions: letters','B buy, S sell, D dock...','Letters act on the screen you are on and are named for what they do. Every button shows its key.'),
-                ('The middle screen','[ ]  AND  \\','[ and ] turn its seven pages. A page that needs you lights red; \\ jumps to it (Combat, Comms, then Docking).'),
-                ('Rarer controls','CTRL + letter (^)','Ctrl+0 feedback, Ctrl+N note, Ctrl+M full screen. In flight Ctrl+P/S/R/U beacons, Ctrl+F fine steering, Ctrl+E distress, Ctrl+L radar.'),
-                ('Back, close and quit','BACKSPACE / ESC','Backspace goes back. Esc saves and closes. Quit (it saves first) is the first item in 4 Menu, with notes, feedback and updates.'),
-                ('The Relay ticker','CLICK A STORY','The Sovereign Trade Assembly (STA) sets the trade rules. Click a ticker story for details.')]),
+                ('Screens: top bar','1 to 9','1 Nav, 2 VMS, 3 Money, 4 Menu, 5 Comms, 6 Logs, 7 Cargo, 8 Engineering, 9 Help. 0 Home. Again: back.'),
+                ('Actions','B buy, S sell, D dock...','Letters act on the current screen. Buttons show their keys.'),
+                ('Middle screen','[ ]  AND  \\','[ ] turn pages. \\ jumps to the red (lit) page.'),
+                ('Rarer controls','CTRL + letter (^)','Ctrl+0 feedback, Ctrl+N note, Ctrl+M full screen. Flight: Ctrl+P/S/R/U beacons, Ctrl+F fine steering, Ctrl+E distress, Ctrl+L radar.'),
+                ('Back, close, quit','BACKSPACE / ESC','Backspace: back. Esc: save and close. Quit: 4 Menu.'),
+                ('Relay ticker','CLICK A STORY','Sovereign Trade Assembly (STA) news. Click a story for details.')]),
             ('Quick start',[
-                ('First trade','B / S','Buy food on Halvora. Sell it at an industrial port such as Corvant.'),
-                ('Herbert','5 / Ctrl+H','An old hauler appears on screen and offers new pilots a guided first trip. Call him any time in your first three trips.'),
-                ('Mouse flight controls','Controls button','Under the ship outline in the cockpit. Flight, Nav, Combat and Safety group the actions.'),
-                ('Plan a trip','1 / ENTER','Open Nav, choose a planet or coordinate, check fuel, then lock your course.'),
-                ('Leaving the station','L','Request clearance, wait for approval, then launch. Read fuel warnings.'),
-                ('Keep a reserve','2 then F / R','In VMS buy fuel and service the hull while docked. Cargo adds weight and inertia.')]),
+                ('First trade','B / S','Buy food on Halvora. Sell at an industrial port, e.g. Corvant.'),
+                ('Herbert','5 / Ctrl+H','An old hauler who guides your first trip. Call him in your first three trips.'),
+                ('Mouse flight controls','Controls button','Under the ship outline in the cockpit.'),
+                ('Plan a trip','1 / ENTER','Nav: pick a planet or coordinate, check fuel, lock course.'),
+                ('Leaving the station','L','Request clearance, wait, launch. Read fuel warnings.'),
+                ('Keep a reserve','2 then F / R','Docked, in VMS: F fuel, R service. Cargo adds inertia.')]),
             ('Flight',[
-                ('Throttle and braking','HOLD W / S','W accelerates. S brakes, then reverses. Heavy cargo makes stopping slower.'),
-                ('Fine steering','CTRL+F + ARROWS','Ctrl+F toggles 20% roll, pitch and rudder. Safety tab has a mouse toggle.'),
-                ('Steering','ARROWS + Q / E','LEFT/RIGHT roll, UP/DOWN pitch: roll then pull up to turn. Q/E rudder turns flat.'),
-                ('Look behind','F','Toggle rear view. Your course stays the same; a rear laser must be fitted.'),
-                ('Local navigation','CTRL + S / P / R / U','Select station, planet, rocks or sun. Gold dots and arrows show the bearing.'),
-                ('Pick up ore','O','Fit an ECS. Below the nose, within 260m, speed 50 or less: 2 s a tonne. Cut rocks regrow in 30 min.')]),
+                ('Throttle and braking','HOLD W / S','W speeds up. S brakes, then reverses. Heavy cargo stops slower.'),
+                ('Fine steering','CTRL+F + ARROWS','20% roll, pitch and rudder. Mouse toggle: Safety tab.'),
+                ('Steering','ARROWS + Q / E','LEFT/RIGHT roll, UP/DOWN pitch. Roll, then pull up to turn. Q/E turn flat.'),
+                ('Look behind','F','Rear view; course unchanged. Firing needs a rear laser.'),
+                ('Local navigation','CTRL + S / P / R / U','Select station, planet, rocks or sun. Gold arrows show the way.'),
+                ('Pick up ore','O','Fit an ECS. Below the nose, within 260m, speed 50 or less: 2 s a crate. Cut rocks regrow in 30 min.')]),
             ('Nav',[
-                ('Navigation','1','Click a planet or empty point. Planet profiles show coordinates and services.'),
-                ('Search and lock','/  C  ENTER','Search by name, enter coordinates, then lock. Mouse map clicks also lock.'),
-                ('Fast travel','HOLD H','Keep holding for the 3-second countdown. Release early to cancel the jump.'),
-                ('Economical travel','T','Cruise uses less fuel but takes time. T cancels at your current coordinates.'),
-                ('Scanner targets','CLICK / TAB','Select a ship. Pink markers track it; edge arrows show off-screen contacts.'),
-                ('Approach guidance','Y OR CTRL+G','Toggle centring on a local target ahead. You set speed and roll. Arrows cancel; H/T for galaxy travel.')]),
+                ('Navigation','1','Click a planet or point. Profiles show coordinates and services.'),
+                ('Search and lock','/  C  ENTER','Search names or enter coordinates, then lock. Map clicks lock too.'),
+                ('Fast travel','HOLD H','Hold 3 seconds to jump. Release to cancel.'),
+                ('Economical travel','T','Cruise: less fuel, more time. T stops where you are.'),
+                ('Scanner targets','CLICK / TAB','Select a ship; pink markers track it. Edge arrows: off-screen contacts.'),
+                ('Approach guidance','Y OR CTRL+G','Centres you on a local target ahead. You set speed and roll. Arrows cancel.')]),
             ('Combat',[
-                ('Laser fire','HOLD SPACE','Fire the current view’s fitted laser. Rear view cannot use the front mount. X silences the alarm.'),
-                ('Choose a laser','V','Cycle the burst laser and any energy laser, high energy combat weapon or asteroid energy weapon you have bought.'),
-                ('Missiles','M','Use one carried AGM against the hostile contact. Replacements cost credits.'),
-                ('Proximity mines','L','Lay a mine astern. It arms after 1.5 seconds; its blast can hurt you too.'),
-                ('Electronic defence','J / K','Bought jammer disrupts targeting. Bought cloak burns fuel; firing reveals you.'),
-                ('Collision danger','KEEP CLEAR','Ships have solid collision hulls. A fast impact damages both ships.')]),
+                ('Laser fire','HOLD SPACE','Fires this view\'s laser. X silences the alarm.'),
+                ('Choose a laser','V','Cycles through the lasers you own.'),
+                ('Missiles','M','Fires an AGM at the hostile.'),
+                ('Proximity mines','L','Lays a mine astern. Arms in 1.5 s; the blast can hit you.'),
+                ('Electronic defence','J / K','Jammer disrupts targeting. Cloak burns fuel; firing reveals you.'),
+                ('Collision danger','KEEP CLEAR','A fast impact damages both ships.')]),
             ('Safety',[
-                ('Docking radio','R','Request station clearance before entry. Wanted pilots may be refused.'),
-                ('Manual docking','EITHER PORT, LOW SPEED','A station has a port at each end. Dock at either port within 30 degrees of its axis, at speed 1–25, centred in the slot.'),
-                ('Automatic docking','D','A fitted autopilot flies you in from anywhere in a system, or from a jump if left on, and docks. Under attack, it switches off.'),
-                ('Emergency rescue','CTRL+E','Review rescue terms. Nearby stations claim 25%; distant salvagers negotiate.'),
-                ('Communicator','5 / CTRL+5','In flight 5 opens the Comms page; ENTER types. Docked, 5 toggles the side panel. Ctrl+5: full page, Distress tab.'),
-                ('Field engineering','8','Repair your ship or a disabled ship. Training improves odds. Failed repairs wait 30m, 60m, 120m…')]),
+                ('Docking radio','R','Request clearance before entry. Wanted pilots may be refused.'),
+                ('Manual docking','EITHER PORT, LOW SPEED','Dock at either port, within 30° of its axis, speed 1–25, centred in the slot.'),
+                ('Automatic docking','D','Autopilot docks you from anywhere in a system, or after a jump if left on. Off under attack.'),
+                ('Emergency rescue','CTRL+E','Nearby stations claim 25%; distant salvagers negotiate.'),
+                ('Communicator','5 / CTRL+5','Flight: 5 Comms page, ENTER types. Docked: 5 side panel. Ctrl+5: full page, Distress tab.'),
+                ('Field engineering','8','Repair your ship or a disabled one. Training helps. Fails wait 30m, 60m, 120m…')]),
             ('Station',[
-                ('Market','UP/DOWN  B / S','Click goods or use arrows. Buy and sell prices differ; station stock is finite.'),
-                ('Outfitting','U','Buy modules and ammunition. Availability depends on local mech level.'),
-                ('Fuel and service','2 then F / R','Fuel is a separate purchase. Service repairs damage and resets maintenance wear.'),
-                ('Bank and cargo bays','3 then B','Deposit money, store cargo, rent 40t or buy 100t of station capacity.'),
-                ('Earn fuel money','3 then J','Free dockside shifts pay 15-40 credits. Workshop practice earns engineering experience.'),
-                ('Payment codes','3 then R','Online and docked: pay another pilot with a code (1% fee), or redeem one.')]),
+                ('Market','UP/DOWN  B / S','Click goods or use arrows. Buy and sell prices differ; stock is finite.'),
+                ('Outfitting','U','Modules and ammo. Stock depends on mech level.'),
+                ('Fuel and service','2 then F / R','Fuel is separate. Service repairs damage and wear.'),
+                ('Bank and cargo bays','3 then B','Deposit money, store cargo, rent 40 crates or buy 100 crates of station space.'),
+                ('Earn fuel money','3 then J','Dockside shifts pay 15-40 credits. Workshop shifts train engineering.'),
+                ('Payment codes','3 then R','Online, docked: pay a pilot by code (1% fee), or redeem one.')]),
             ('Licence',[
-                ('Trade Dog Licence','VMS then D','Skills score as you fly. Pass Varga\'s check flight: online pilots are issued a card with a QR code. Herbert retires once you are licensed.'),
-                ('STA registry','VMS then N','Your pilot number is your identity. Rename while docked: 500 cr, once a week. Your first name is free.')])]
+                ('Trade Dog Licence','VMS then D','Skills score as you fly. Pass Varga\'s check flight online pilots are issued a card with a QR code. Herbert retires once you\'re licensed.'),
+                ('STA registry','VMS then N','Your pilot number is your identity. First name free; renames 500 cr, weekly, docked.')])]
 
     def draw_help(self):
         d=self.d
@@ -8573,7 +8575,7 @@ class Game:
         self.help_page %= len(sections)
         title,cards=sections[self.help_page]
         d.text(35,78,'PILOT HANDBOOK / '+title.upper(),GOLD)
-        d.text(35,105,'Click a tab. LEFT / RIGHT changes page. 9 or Return goes back.')
+        d.text(35,105,'Click a tab or LEFT / RIGHT. 9 or Return: back.')
         for i,(heading,keys,description) in enumerate(cards):
             w=(BOX_W-20)//2   # two columns of cards across the content area
             x,y=35+(i%2)*(w+20),180+(i//2)*150
@@ -8620,22 +8622,22 @@ class Game:
             self.draw_prison()
         elif self.mode == 'rename':
             d.text(35,85,'MENU / SKIPPER NAME',GOLD)
-            d.text(45,180,'Type a name (up to 24 characters), then press ENTER or click Save name.')
+            d.text(45,180,'Up to 24 characters. ENTER or Save name.')
             d.rect(35,245,BOX_W,60,GREEN)
             if self.text_selection_all and self.text_selection_mode == 'rename': d.fill(40,250,max(20,len(p.name)*11+20),42,(20,65,70))
             self.text_cursor(45,265,p.name)
             remote = getattr(self,'remote_save',None)
-            if remote and remote.player_name: d.text(45,360,f'Shown on your status panel. Other pilots online see your account name: {remote.player_name}.')
+            if remote and remote.player_name: d.text(45,360,f'Other pilots see your account name: {remote.player_name}.')
             d.text(45,415,'ESC saves and closes.')
         elif self.mode == 'choose_name':
             card = self.pilot_card or {}
             d.text(35,85,'STA REGISTRY / SKIPPER NAME',GOLD)
-            d.text(45,180,f'Choose the name other pilots see. Until then you are Pilot {card.get("number","")}.')
+            d.text(45,180,f'The name other pilots see. Until then: Pilot {card.get("number","")}.')
             d.rect(35,245,BOX_W,60,GREEN)
             if self.text_selection_all and self.text_selection_mode == 'choose_name': d.fill(40,250,max(20,len(self.choose_name_text)*11+20),42,(20,65,70))
             self.text_cursor(45,265,self.choose_name_text)
-            d.text(45,360,f'Up to {names.MAX_LEN} letters, numbers, spaces, - or \'. The first name is free.')
-            d.text(45,415,'ENTER registers it. Back returns. ESC saves and closes.')
+            d.text(45,360,f'Up to {names.MAX_LEN} letters, numbers, spaces, - or \'. First name free.')
+            d.text(45,415,'ENTER registers. ESC saves and closes.')
         elif self.mode == 'registry':
             self.draw_registry()
         elif self.mode == 'redeem':
@@ -8645,10 +8647,10 @@ class Game:
             dirty = self.trade_quote(good,False)
             clean = dirty*85//100
             d.text(35,85,'NEGOTIATE CLEAN PAYMENT',GOLD)
-            d.text(45,180,f'Buyer offers {clean} clean credits for 1 tonne of {GOODS[good]}.')
-            d.text(45,240,f'Normal sale pays {dirty} Crymto. This deal takes a 15% discount.')
-            d.text(45,300,'Y accepts and sells one tonne. N declines without selling.')
-            d.text(45,360,'Crymto is retained after ship destruction; shipboard credits are lost.')
+            d.text(45,180,f'Buyer offers {clean} clean credits for 1 crate of {GOODS[good]}.')
+            d.text(45,240,f'Normal sale: {dirty} Crymto. 15% discount.')
+            d.text(45,300,'Y accepts and sells one crate. N declines without selling.')
+            d.text(45,360,'Crymto survives ship loss; ship credits do not.')
         elif self.mode == 'exchange':
             self.draw_exchange()
         elif self.mode == 'feedback':
@@ -8662,8 +8664,8 @@ class Game:
         elif self.mode == 'departure':
             d.text(80,150,'STATION TRAFFIC CONTROL',GOLD)
             d.text(80,220,f'Requesting departure: {self.departure_remaining:.1f}s' if self.departure_remaining else 'Departure clearance GRANTED.')
-            d.text(80,290,'L launches when cleared. Click Cancel to stay docked.')
-            d.text(80,345,f'Next flight breakdown risk: {self.breakdown_risk(True)*100:.1f}%. Station R services your ship.')
+            d.text(80,290,'L launches when cleared. Cancel stays docked.')
+            d.text(80,345,f'Breakdown risk: {self.breakdown_risk(True)*100:.1f}%. R services.')
         elif self.mode == 'launch_warning':
             self.draw_launch_warning()
         elif self.mode == 'distress':
@@ -8680,20 +8682,20 @@ class Game:
         elif self.mode == 'updates':
             latest = self.updates.latest
             lines = [GAME_NAME.upper()+' / UPDATES',f'Installed version: {VERSION}',
-                'New release: '+latest if latest else ('No newer release detected.' if self.updates.checked else 'Offline, disabled, or check still pending.'),
-                '', 'When a new release is out, the start screen offers it at launch:',
-                'Enter installs it and restarts; Esc plays this version for now.',
+                'New release: '+latest if latest else ('Up to date.' if self.updates.checked else 'Not checked (offline, disabled or pending).'),
+                '', 'New releases are offered at launch:',
+                'Enter installs and restarts; Esc plays this version.',
                 *platforms.manual_update_hint().split('\n'),
                 'Release notes: github.com/womb4t/riftdogs/releases',
-                '', 'If an update fails, details are in update.log.',
-                'Use --no-update-check to disable network checks.', '', 'BACKSPACE returns. ESC saves and closes the game.']
+                '', 'Failed updates: see update.log.',
+                'No checks: --no-update-check.', '', 'BACKSPACE back. ESC saves and closes.']
             required = getattr(self,'update_required',None)
             if required: lines[3] = required[:90]
             for i,line in enumerate(lines): d.text(30,80+i*31,line,GOLD if i==2 or (required and i==3) else GREEN)
         elif self.mode in ('market','outfit'):
             if self.mode == 'market':
                 d.text(35,85,'ORBITAL EXCHANGE / '+SYSTEMS[p.system][1].upper()+self.tax_label(p.system))
-                for x,label in [(35,'COMMODITY'),(270,'BUY'),(340,'SELL'),(415,'STOCK'),(495,'HOLD'),(565,'BEST SALE   +/t')]:
+                for x,label in [(35,'COMMODITY'),(270,'BUY'),(340,'SELL'),(415,'STOCK'),(495,'HOLD'),(565,'BEST SALE   +/crate')]:
                     d.text(x,130,label)
                 flare = solar_flare()
                 for i,g in enumerate(GOODS):
@@ -8713,11 +8715,11 @@ class Game:
                         margin = price-self.trade_quote(i,True)
                         d.text(565,170+i*30,f'{price:>3} {SYSTEMS[system][0][:7]:<7} {margin:+d}',(120,220,140) if margin > 0 else (200,120,110))
                     else: d.text(565,170+i*30,'-',(120,140,150))
-                d.text(35,470,'BUY = you pay. * Contraband sales pay Crymto (CYM).')
+                d.text(35,470,'* Contraband pays Crymto (CYM).')
                 # Kept short so they stay clear of the Commander Status panel on the right.
                 if flare:
                     d.text(35,500,f'SOLAR FLARE: no signal. Comms back in about {math.ceil(flare/60)} min.',(220,110,80))
-                else: d.text(35,500,'BEST SALE: best known price within a full tank; +/t is profit a tonne.',(135,175,185))
+                else: d.text(35,500,'BEST SALE: best known price within a full tank; +/crate is profit a crate.',(135,175,185))
                 line = self.economy_line(p.system)
                 d.text(35,525,line,WANTED_COLOR if line.split(':')[0].isupper() else (135,175,185))
                 d.text(500,590,'STOCK:',(135,175,185)); d.text(575,590,'wanted',WANTED_COLOR); d.text(655,590,'surplus',SURPLUS_COLOR)
@@ -8733,12 +8735,12 @@ class Game:
                 item,label,cost,required,_ = EQUIPMENT[self.shop_selected]
                 d.text(35,490,f'Selected: {label} / needs mech level {required} / local mech level {TECH[p.system]}',GOLD if required <= TECH[p.system] else RED)
                 d.text(35,520,'B or ENTER buys; S sells for half price.')
-                d.text(35,545,'The burst laser is built in and cannot be sold.',(135,175,185))
+                d.text(35,545,'The burst laser is built in: not for sale.',(135,175,185))
             wanted = self.wanted_level()
-            for i,t in enumerate([] if self.comms_shown() else ['SKIPPER STATUS',f'Skpr  {self.commander_name()[:16]}',f'Rank  {p.rank}',f'Wanted {"*"*wanted}{"-"*(5-wanted)} {wanted}/5',f'Cargo {sum(p.cargo)}/{p.capacity} t',f'Pods  {POD_COUNT} × {EXTENDED_POD_TONNES if "cargo" in p.equipment else POD_TONNES} t',f'Fuel  {tank_short(p.fuel)}',f'Hull  {p.hull:.0f}%',f'Refill {p.fuel_cost()} cr',f'Service {p.service_cost()} cr',f'Mines {p.mines}/{MAX_MINES}',f'Fine {p.fine} cr',f'Wear {p.maintenance:.0f}%',f'Eng. {p.engineering_level}/5']): d.text(STATUS_PANEL_X,130+i*STATUS_ROW,t,RED if i == 3 and wanted else GREEN)
+            for i,t in enumerate([] if self.comms_shown() else ['SKIPPER STATUS',f'Skpr  {self.commander_name()[:16]}',f'Rank  {p.rank}',f'Wanted {"*"*wanted}{"-"*(5-wanted)} {wanted}/5',f'Cargo {sum(p.cargo)}/{crates(p.capacity)}',f'Pods  {POD_COUNT} × {crates(EXTENDED_POD_TONNES if "cargo" in p.equipment else POD_TONNES)}',f'Fuel  {tank_short(p.fuel)}',f'Hull  {p.hull:.0f}%',f'Refill {p.fuel_cost()} cr',f'Service {p.service_cost()} cr',f'Mines {p.mines}/{MAX_MINES}',f'Fine {p.fine} cr',f'Wear {p.maintenance:.0f}%',f'Eng. {p.engineering_level}/5']): d.text(STATUS_PANEL_X,130+i*STATUS_ROW,t,RED if i == 3 and wanted else GREEN)
             if p.edited and not self.comms_shown(): d.text(STATUS_PANEL_X,130+14*STATUS_ROW,'This save was edited',RED); d.text(STATUS_PANEL_X,130+15*STATUS_ROW,'outside the game.',RED)
-            if self.mode == 'market' and p.charter: d.text(35,562,f'NEWCOMER CHARTER: +50% on sale profit here (max {CHARTER_CAP}/t) to Operator.',(120,220,140))
-            elif self.mode == 'market': d.text(35,562,'Ship fuel, service, fitting and engineering: open VMS above.')
+            if self.mode == 'market' and p.charter: d.text(35,562,f'NEWCOMER CHARTER: +50% on sale profit here (max {CHARTER_CAP} cr a crate) to Operator.',(120,220,140))
+            elif self.mode == 'market': d.text(35,562,'Ship services and engineering: 2 VMS.')
             d.text(35,590,'3 Money / station jobs   2 VMS   1 Nav')
         elif self.mode == 'planet_profile':
             self.draw_planet_profile()
@@ -8751,9 +8753,9 @@ class Game:
             self.draw_bank()
         elif self.mode == 'dead':
             d.text(350,250,'SHIP DESTROYED',RED)
-            d.text(80,300,'R recovers a starter ship; costs up to 100 bank credits. Shipboard assets are lost.')
-            d.text(80,340,'Bank and station cargo survive. N starts a new pilot and resets ALL assets.')
-            d.text(80,380,'ESC quits. This destroyed state is saved; quitting cannot restore the old ship.')
+            d.text(80,300,'R: starter ship, up to 100 bank credits. Everything aboard is lost.')
+            d.text(80,340,'Bank and stored cargo survive. N: new pilot, resets ALL assets.')
+            d.text(80,380,'ESC quits. Quitting cannot restore the old ship.')
         else:
             self.draw_flight()
         self.draw_alert()
@@ -8995,7 +8997,7 @@ class Game:
         d.rect(left+26,top+250,600,25)
         progress = min(1,trip['elapsed']/trip['duration'])
         for x in range(int(594*progress)): d.line(left+29+x,top+254,left+29+x,top+271)
-        d.text(left+40,top+300,'T cancels at current coordinates. 1 opens map.')
+        d.text(left+40,top+300,'T stops here. 1 map.')
 
     def draw_cockpit(self):
         """The panels round the canopy: TARGET, SHIP, RADAR, TARGET BEARING, HEAT and the bottom row."""
@@ -9167,7 +9169,7 @@ class Game:
             return 'ENTER sends, TAB channel' if self.comms_line else 'BACKSPACE stops'
         if page == 'nav':
             return p.waypoint['name'] if p.waypoint else ''
-        if page == 'cargo': return f'{sum(p.cargo)}/{p.capacity} t'
+        if page == 'cargo': return f'{sum(p.cargo)}/{crates(p.capacity)}'
         if page == 'market':
             system = self.market_ahead()
             return SYSTEMS[system][0] if system is not None else ''
@@ -9357,7 +9359,7 @@ class Game:
             self.page_row(x,top+23,width,'7 Cargo shows the best sales once you buy.',DIM)
             return
         flare = solar_flare()
-        self.page_row(x,top,width,f'{"GOOD":<11}{"T":>3} {"PAID":>5} {"HERE":>5}  BEST SALE',DIM)
+        self.page_row(x,top,width,f'{"GOOD":<11}{"QTY":>3} {"PAID":>5} {"HERE":>5}  BEST SALE',DIM)
         shown = rows if len(rows) <= 5 else rows[:4]
         for i,(good,tonnes,paid,local,best) in enumerate(shown):
             here = '-' if local is None else str(local)
@@ -9398,7 +9400,7 @@ class Game:
             else: prices = f'{quote(system,good,True):>4} {quote(system,good,False):>4}'
             self.page_row(cx,cy,column,f'{label:<12} {prices}',(120,140,150) if flare else GREEN)
         if flare: self.page_row(x,top+122,width,f'SOLAR FLARE: no price signal for about {math.ceil(flare/60)} min.',(220,110,80))
-        else: self.page_row(x,top+122,width,'cr a tonne, latest known. * contraband',DIM)
+        else: self.page_row(x,top+122,width,'cr a crate, latest known. * contraband',DIM)
 
     def draw_page_combat(self, x, top, width):
         p = self.p
@@ -9445,11 +9447,11 @@ class Game:
         x0,y0,w,h = cockpit.HOLD
         self.panel_box(cockpit.HOLD)
         used = sum(p.cargo)
-        d.text(x0+8,y0+6,'HOLD',CREAM)
-        d.text(x0+8,y0+28,f'{used}/{p.capacity} t'[:(w-16)//11],GREEN)
+        d.text(x0+8,y0+6,'CRATES',CREAM)
+        d.text(x0+8,y0+28,f'{used}/{p.capacity}'[:(w-16)//11],GREEN)
         self.panel_bar(x0+8,y0+54,w-16,used/max(1,p.capacity),GOLD if used >= p.capacity else GREEN)
         aboard = sorted((n,good) for good,n in enumerate(p.cargo) if n > 0)[::-1]
-        lines = [f'{SHORT_GOODS[good]:<5}{n:>3}t' for n,good in aboard]
+        lines = [f'{SHORT_GOODS[good]:<5}{n:>3}' for n,good in aboard]
         if len(lines) > 5: lines = lines[:4]+[f'+{len(lines)-4} more']
         for i,line in enumerate(lines): d.text(x0+8,y0+68+i*21,line,DIM)
 

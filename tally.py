@@ -46,18 +46,19 @@ def publish(market, now):
 def main_points(figures, struggling):
     change, inflation = figures['output_change'], figures['inflation']
     points = [output_point(figures),
-              f'Prices {"rose" if inflation >= 0 else "fell"} {abs(inflation)*100:.1f}%; the Council\'s rate is {figures["rate"]*100:.1f}%.',
-              'Every world is comfortable or better.' if not struggling else
+              f'Prices {"rose" if inflation >= 0 else "fell"} {abs(inflation)*100:.1f}%; Council rate {figures["rate"]*100:.1f}%.',
+              'No world is struggling.' if not struggling else
               f'{len(struggling)} world{"s" if len(struggling) > 1 else ""} struggling: {", ".join(struggling)}.']
-    if figures['contraband_lost'] >= 1: points.append(f'Customs and pirates took {figures["contraband_lost"]:,.0f} t of contraband.')
+    lost = round(figures['contraband_lost'])   # crates (one crate is one tonne, the stored unit)
+    if figures['contraband_lost'] >= 1: points.append(f'Customs and pirates took {lost:,} crate{"" if lost == 1 else "s"} of contraband.')
     return points
 
 
 def output_point(figures):
     """Galactic output as a rolling week, compared with the week before once there are two."""
     days, week, before, change = figures['output_days'], figures['output_week'], figures['output_before'], figures['output_change']
-    if figures['partial'] or not days: return 'The Galactic Assay Office has begun counting; the first full day follows tomorrow.'
-    if days == 1: return f'Galactic output was {figures["output"]:,.0f} cr.'
-    if before is None: return f'Galactic output averaged {week:,.0f} cr a day over the last {min(days, WEEK)} days.'
-    if change is None: return f'Galactic output averaged {week:,.0f} cr a day this week; the week before was quiet.'
-    return f'Galactic output averaged {week:,.0f} cr a day this week, {"up" if change >= 0 else "down"} {abs(change)*100:.1f}% on the week before.'
+    if figures['partial'] or not days: return 'Counting has begun; first full day tomorrow.'
+    if days == 1: return f'Galactic output: {figures["output"]:,.0f} cr.'
+    if before is None: return f'Galactic output: {week:,.0f} cr a day over {min(days, WEEK)} days.'
+    if change is None: return f'Galactic output: {week:,.0f} cr a day; last week quiet.'
+    return f'Galactic output: {week:,.0f} cr a day, {"up" if change >= 0 else "down"} {abs(change)*100:.1f}% on last week.'
