@@ -39,7 +39,7 @@ import platforms
 import cockpit
 import secrets
 
-VERSION = '0.20.4'
+VERSION = '0.20.5'
 GAME_NAME = 'Riftdogs'   # the player-facing name; file, save and config names keep 'riftdogs' for now
 HOSTILITY_COOLDOWN_SECONDS = 30*60
 STATION_POLICE_CAPACITY = 6
@@ -2102,14 +2102,15 @@ class Game:
     TRADING_KEYS = (UP,DOWN,ord('b'),ord('s'))
 
     def herbert_panel_click(self, x, y):
-        """A click on one of his choices runs it (True); anywhere else closes the panel and is handled as usual."""
+        """A click on one of his choices runs it (True); anywhere else is handled as usual and closes the panel, except
+        while he guides: then his instruction stays up, as for the trading keys (a new pilot clicks the cargo he names)."""
         panel = self.herbert_panel_here()
         if panel is None: return False
         for (bx,by,w,h),index in panel['hits']:
             if bx <= x < bx+w and by <= y < by+h:
                 self.herbert_choose(index)
                 return True
-        self.herbert_panel = None
+        if panel.get('final',panel['choices']) != self.HERBERT_STEP: self.herbert_panel = None
         return False
 
     def herbert_watch(self):
@@ -4824,7 +4825,7 @@ class Game:
             'Online, some ships are real pilots.']),
         ('YOU ARE NOT ALONE',[
             'Herbert, an old hauler, will show you the ropes.',
-            'Key 2 opens the VMS (Vessel Management System), your ship\'s computer.',
+            'Press 2 on your keyboard for the VMS (Vessel Management System), your ship\'s computer.',
             'Alpha test. Bugs or ideas: Ctrl+0, anywhere.'])]
 
     def intro_online(self):
@@ -7950,7 +7951,8 @@ class Game:
             local = not self.p.deep_space and decree['system'] == self.p.system
             if flare and not local: continue
             self.announced_decrees.add(decree['id'])
-            self.message = f'COUNCIL: {decree["text"]}.'
+            if not (self.message.startswith('Herbert: ') and self.p.herbert.get('stage') == 'guiding'):   # his instruction stays
+                self.message = f'COUNCIL: {decree["text"]}.'
 
     def ticker_items(self, now=None):
         """The Relay's ticker: Council decrees (newest first), the STA Tally and galactic events.
@@ -8115,18 +8117,20 @@ class Game:
     def announce_events(self, now):
         """Galactic news: a new event is reported once. A solar flare blocks news from other systems."""
         if self.alert: return  # an urgent warning keeps the screen; the news waits
+        # While Herbert guides, his instruction keeps the message line; the news still runs on the ticker.
+        guiding = self.message.startswith('Herbert: ') and self.p.herbert.get('stage') == 'guiding'
         flare = solar_flare(now)
         self.announce_decrees(flare)
         tally = VIEW.get('tally') if VIEW else None
         if tally and tally.get('points') and tally['day'] != self.announced_tally and not flare:   # over the subnet
             self.announced_tally = tally['day']
-            self.message = 'STA TALLY: '+tally['points'][0]
+            if not guiding: self.message = 'STA TALLY: '+tally['points'][0]
         for event in self.station_events(now):
             if event['id'] in self.announced_events: continue
             local = not self.p.deep_space and event['system'] == self.p.system
             if flare and not local: continue
             self.announced_events.add(event['id'])
-            self.message = f'NEWS: {event["title"]} on {SYSTEMS[event["system"]][0]}: {event["effect"]}.'
+            if not guiding: self.message = f'NEWS: {event["title"]} on {SYSTEMS[event["system"]][0]}: {event["effect"]}.'
 
     def economy_report(self, system):
         reports = self.economy_reports
@@ -8786,7 +8790,7 @@ class Game:
                         margin = price-self.trade_quote(i,True)
                         d.text(565,170+i*30,f'{price:>3} {SYSTEMS[system][0][:7]:<7} {margin:+d}',(120,220,140) if margin > 0 else (200,120,110))
                     else: d.text(565,170+i*30,'-',(120,140,150))
-                d.text(35,470,'* Contraband pays Crymto (CYM).')
+                d.text(35,470,'* Contraband: illegal here, paid in Crymto (CYM).')
                 # Kept short so they stay clear of the Commander Status panel on the right.
                 if flare:
                     d.text(35,500,f'SOLAR FLARE: no signal. Comms back in about {math.ceil(flare/60)} min.',(220,110,80))

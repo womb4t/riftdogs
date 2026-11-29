@@ -1,3 +1,9 @@
+# 0.20.5 — clearer first trip
+
+- **Herbert stays put.** Clicking the cargo he names no longer closes his instruction, and station news no longer pushes it off the message line.
+- **Clearer words.** "Press 2 on your keyboard", which keys buy and sell, that W and S set a speed the ship keeps, and what the * on contraband means.
+- Server: no change needed.
+
 # 0.20.4 — messages pop up
 
 - **Messages from Riftdogs pop up.** Before Play now, or in game when you next dock. Enter closes it; it stays in comms.

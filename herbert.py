@@ -53,12 +53,12 @@ LINES = {
 
     # The guided trip, one instruction per step.
     'step_buy': (
-        "{port} pays well for {good}: pick it with UP/DOWN or a click, and B buys a crate.",
-        "Buy {good} for {port}: UP/DOWN or a click picks it, and B buys a crate a press.",
+        "{port} pays well for {good}: pick it with the UP/DOWN arrows or a click, then press B to buy a crate.",
+        "Buy {good} for {port}: pick it with the UP/DOWN arrows or a click, then press B for each crate.",
     ),
     'step_buy_poor': (
-        "Slim pickings, but {good} for {port} will do: UP/DOWN or a click, and B buys a crate.",
-        "Nothing pays much here, so take {good} to {port}: UP/DOWN or a click, and B buys a crate.",
+        "Slim pickings, but {good} for {port} will do: pick it with the UP/DOWN arrows or a click, then press B to buy a crate.",
+        "Nothing pays much here, so take {good} to {port}: pick it with the UP/DOWN arrows or a click, then press B to buy a crate.",
     ),
     'step_buy_broke': (
         "No credits, so 3 for Money and J for a station job.",
@@ -73,8 +73,8 @@ LINES = {
         "Chart's on 1: click {port}, or Enter, to lock the course.",
     ),
     'step_jump': (
-        "W out past 5 km, then hold H through the countdown.",
-        "Past 5 km with W, then hold H to jump.",
+        "Hold W to speed up and S to slow down (she keeps the speed you set), and past 5 km hold H to jump.",
+        "W speeds up and S slows down, the speed holds, and once you're 5 km out hold H to jump.",
     ),
     'step_clearance': (
         "Y for guidance, then R for clearance inside 2.5 km.",
@@ -85,8 +85,8 @@ LINES = {
         "Steady: 14 m across, 6 m up or down, under 25, and R again if the 120 s lapses.",
     ),
     'step_sell': (
-        "Here's the good bit: pick your cargo with UP/DOWN, and S sells a crate at a time.",
-        "S sells a crate at a time, so keep at it till the hold's empty.",
+        "Here's the good bit: pick what you're carrying with the UP/DOWN arrows, and S sells a crate at a time.",
+        "Sell your cargo: pick it with the UP/DOWN arrows, and S sells a crate at a time.",
     ),
 
     # His reaction when a step is done, before the next instruction.
