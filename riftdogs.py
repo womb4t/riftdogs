@@ -39,7 +39,7 @@ import platforms
 import cockpit
 import secrets
 
-VERSION = '0.20.5'
+VERSION = '0.20.6'
 GAME_NAME = 'Riftdogs'   # the player-facing name; file, save and config names keep 'riftdogs' for now
 HOSTILITY_COOLDOWN_SECONDS = 30*60
 STATION_POLICE_CAPACITY = 6
@@ -5466,8 +5466,9 @@ class Game:
         elif n == 5:
             if self.mode == 'comms': self.leave_comms_page()
             elif self.mode in COMMS_PAGE_MODES: self.select_page('comms')
-            elif self.mode in COMMS_PANEL_MODES: self.toggle_comms_page()   # docked: the full page, as Ctrl+5
-            else: self.message = 'Comms: 0 Home, then 5. Ctrl+5 full page.'
+            elif self.session_mode() in ('flight','cruise'):   # flying, on another screen: the cockpit's Comms page
+                self.mode = self.session_mode(); self.keys.clear(); self.select_page('comms')
+            else: self.toggle_comms_page()   # docked: the full page, as Ctrl+5 (5 again comes back here)
         elif n == 6:
             if self.mode == 'trades': self.mouse_back(); return
             if self.mode != 'money': self.open_hub('money')

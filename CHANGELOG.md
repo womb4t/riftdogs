@@ -1,3 +1,8 @@
+# 0.20.6 — 5 opens comms anywhere
+
+- **5 opens comms from any screen.** Docked: the full Comms page, and 5 again goes back. Flying: the cockpit's Comms page.
+- Server: no change needed.
+
 # 0.20.5 — clearer first trip
 
 - **Herbert stays put.** Clicking the cargo he names no longer closes his instruction, and station news no longer pushes it off the message line.
