@@ -1,3 +1,12 @@
+# 0.20.7 — fixes from your reports
+
+- **Surrender works.** Cleared to surrender, the police stand down and you can dock.
+- **Pirates stay in the patrol zone** but hold fire. Leave it and they attack again.
+- **Space in a report** no longer fires your lasers.
+- **Fuel shows its range** in light years.
+- **Reports send at once**, not at the next check-in.
+- Server: no change needed.
+
 # 0.20.6 — 5 opens comms anywhere
 
 - **5 opens comms from any screen.** Docked: the full Comms page, and 5 again goes back. Flying: the cockpit's Comms page.

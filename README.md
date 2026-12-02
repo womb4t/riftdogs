@@ -1,6 +1,6 @@
 # Riftdogs
 
-A living galaxy you trade in. An original space trading game for **Linux**, macOS and Windows. Version **0.20.6**.
+A living galaxy you trade in. An original space trading game for **Linux**, macOS and Windows. Version **0.20.7**.
 
 - **Online:** a shared galaxy and market, other skippers on your scanner, the Relay's news and payment codes. The official server saves your progress.
 - **Offline:** its own game, saved on this computer. It never counts towards your online game.

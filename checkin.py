@@ -131,6 +131,7 @@ class CheckinClient:
         self.find = account is _AUTO   # look again each round: a login made after registration still counts
         self.account = find_account(self.url) if self.find else account
         self.lock, self.round_lock, self.stop = threading.Lock(), threading.Lock(), threading.Event()
+        self.woken = threading.Event()   # nudge(): check in now, not at the next interval (a report was just written)
         self.thread = None
         self.state = load_state(folder)
         self.new_notices = []
@@ -146,10 +147,16 @@ class CheckinClient:
     def run(self):
         while not self.stop.is_set():
             self.check_now()
-            self.stop.wait(self.delay)
+            self.woken.wait(self.delay)
+            self.woken.clear()
+
+    def nudge(self):
+        """Check in now (from any thread): a report just written goes up straight away."""
+        self.woken.set()
 
     def close(self):
         self.stop.set()
+        self.woken.set()
         if self.thread: self.thread.join(timeout=7)
 
     # --- what the game reads and does

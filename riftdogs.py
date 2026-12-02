@@ -39,7 +39,7 @@ import platforms
 import cockpit
 import secrets
 
-VERSION = '0.20.6'
+VERSION = '0.20.7'
 GAME_NAME = 'Riftdogs'   # the player-facing name; file, save and config names keep 'riftdogs' for now
 HOSTILITY_COOLDOWN_SECONDS = 30*60
 STATION_POLICE_CAPACITY = 6
@@ -125,6 +125,11 @@ def kilolitres(units):
 def tank_text(fuel):
     """'17,500 / 20,000 L': fuel aboard of a full tank."""
     return f'{litres(fuel)[:-2]} / {litres(TANK)}'
+
+
+def jump_range(fuel):
+    """The furthest hyperspace jump this much fuel makes, in light years (hyperspace_cost turned round)."""
+    return max(0., (fuel-.2)/1.2)
 
 
 def tank_short(fuel):
@@ -1883,6 +1888,7 @@ class Game:
         if self.mode == 'feedback' and self.feedback_return in FEEDBACK_KEEPS_FLYING:
             # The galaxy is shared: writing a report doesn't stop your ship. What happens meanwhile is where Ctrl+0 goes back to.
             self.mode = self.feedback_return
+            self.keys.clear()   # what is typed into the report never flies or fires the ship (Space fired on the station)
             try: self._update_simulation(dt)
             finally: self.feedback_return,self.mode = self.mode,'feedback'
         else: self._update_simulation(dt)
@@ -4227,7 +4233,7 @@ class Game:
         return (ahead and abs(x) <= stations.SLOT_HALF_LONG and abs(y) <= stations.SLOT_HALF_SHORT
                 and stations.approach_angle(port) <= stations.APPROACH_CONE + 1e-12
                 and 0 < self.speed <= DOCK_SPEED_LIMIT and abs(self.slot_error()) <= DOCK_ROLL_TOLERANCE + 1e-12
-                and not self.enemy and self.dock_clearance > 0 and self.docking_permitted())
+                and not (self.enemy and not getattr(self,'pirate_held',False)) and self.dock_clearance > 0 and self.docking_permitted())
 
     def port_readout(self):
         """The nearer port's approach numbers for the Docking page."""
@@ -4784,6 +4790,9 @@ class Game:
             self.feedback_text = ''
             label = 'Bug report' if entry['kind'] == 'bug' else 'Suggestion'
             self.message = f'{label} logged; sent the next time this computer is online.'
+            if getattr(self,'checkin',None) is not None:
+                try: self.checkin.nudge()   # sends it now, not at the next half-hourly check-in
+                except AttributeError: pass
             return True
         except OSError as error:
             self.feedback_error = 'Could not log feedback: '+str(error)
@@ -6619,7 +6628,7 @@ class Game:
         if self.p.deep_space: self.message = 'No station in deep space.'; return
         if 'docking' not in self.p.equipment: self.message = 'Buy an autopilot in outfitting (U).'; return
         if self.broken_down: self.message = 'Drive disabled. Engineering 8 or distress Ctrl+E.'; return
-        if self.enemy: self.message = 'Autopilot unavailable: under attack.'; return
+        if self.enemy and not getattr(self,'pirate_held',False): self.message = 'Autopilot unavailable: under attack.'; return
         if self.jump_charge:
             self.autopilot_armed = True
             self.message = 'Autopilot armed: takes over on arrival.'
@@ -7528,8 +7537,8 @@ class Game:
             self.docking_pending = max(0,self.docking_pending-dt)
             if self.docking_pending == 0:
                 if self.arrest_pending():
-                    self.dock_clearance = 120
-                    self.message = 'STATION CONTROL: cleared to surrender. You will be ARRESTED on docking.'; self.radio('STATION CONTROL','safety')
+                    self.surrender()   # the police stand down, so nothing blocks the port (they used to keep shooting)
+                    self.message = 'STATION CONTROL: cleared to surrender. Police stand down. You will be ARRESTED on docking.'; self.radio('STATION CONTROL','safety')
                 elif self.station_allows():
                     self.dock_clearance = 120
                     self.message = 'Docking clearance granted: 120s.'
@@ -7721,12 +7730,14 @@ class Game:
         self.auto_scoop_ore(dt)
         self.spawn -= dt
         patrolled = self.in_patrol_zone()
-        if self.enemy and self.enemy_kind == 'pirate' and patrolled:
-            self.enemy = self.enemy_model = self.enemy_facing = self.enemy_up = self.ship_target = None
-            self.spawn = 24
-            self.message = 'Pirate breaks off: station patrol zone.'
+        # A pirate stays in sight inside the patrol zone but holds its fire (and its mines) there.
+        held = bool(self.enemy) and self.enemy_kind == 'pirate' and patrolled
+        if held and not getattr(self,'pirate_held',False): self.message = 'Pirate holds fire: station patrol zone.'
+        elif not held and getattr(self,'pirate_held',False) and self.enemy and self.enemy_kind == 'pirate':
+            self.message = 'Pirate attacks: you left the patrol zone.'
+        self.pirate_held = held
         if self.spawn <= 0 and not self.enemy and self.station[2] > 450:
-            if self.p.fine > 0 and random.random() < .5 and self.p.station_police_remaining[self.p.system] > 0 and not self.p.deep_space:
+            if self.p.fine > 0 and not self.surrendering and random.random() < .5 and self.p.station_police_remaining[self.p.system] > 0 and not self.p.deep_space:
                 self.dispatch_station_police()
             elif patrolled: self.spawn = 5
             elif self.p.charter and random.random() < CHARTER_ESCORT:
@@ -7764,12 +7775,12 @@ class Game:
                     self.message = 'The pirate overshoots. Get it in your sights!' if braked else 'The pirate makes a firing pass and overshoots.'
             elif e[2] >= 0: self.pirate_tailing = 0.
             self.npc_mine_timer -= dt
-            if self.npc_mine_timer <= 0 and e[2] > 200 and self.enemy_kind == 'pirate':
+            if self.npc_mine_timer <= 0 and e[2] > 200 and self.enemy_kind == 'pirate' and not held:
                 self.mine_objects.append([e[0],e[1],e[2]-40,1.5,75.,'pirate'])
                 self.npc_mine_timer = 30
                 self.message = 'Mine detected ahead!'
             e[4] += dt
-            if self.cloaked: e[4] = 0
+            if self.cloaked or held: e[4] = 0
             if e[4] >= (6 if self.jamming else 2):
                 e[4] = 0
                 self.enemy_shot = dict(position=e[:3],kind=self.enemy_kind,remaining=.25)
@@ -8864,7 +8875,7 @@ class Game:
         laser = ('REAR '+LASER_STRIP[p.rear_laser] if 'rear' in p.equipment else 'REAR UNARMED') if self.rear_view else LASER_STRIP[p.laser]
         # In flight the speed is in the canopy (draw_view), where the pilot is looking.
         items = [] if self.mode == 'flight' else [(f'SPEED {self.speed:.0f}',GREEN,9)]
-        items += [(f'FUEL {kilolitres(p.fuel)} L'+(' LOW' if p.fuel < 1 else ''),RED if p.fuel < 1 else GREEN,9),
+        items += [(f'FUEL {kilolitres(p.fuel)} L, {jump_range(p.fuel):.1f} LY'+(' LOW' if p.fuel < 1 else ''),RED if p.fuel < 1 else GREEN,9),
                  (laser,GREEN,9),(f'AGM {p.missiles}',GREEN,8),(f'MINES {p.mines}',GREEN,5)]
         if self.cloaked or self.jamming: items.append(('CLOAKED' if self.cloaked else 'JAMMING',GOLD,7))
         if self.mode == 'flight' and self.in_patrol_zone(): items.append(('PATROL ZONE',GOLD,4))
@@ -9161,7 +9172,7 @@ class Game:
         bars = (('HULL',f'{p.hull:.0f}%',p.hull/100,GREEN if p.hull >= 25 else RED),
                 ('SHIELDS',f'{self.shield:.0f}%',self.shield/100,GREEN if self.shield >= 25 else GOLD),
                 ('HEAT',f'{self.heat:.0f}%',self.heat/100,RED if self.heat >= 90 else GOLD if self.heat >= 70 else GREEN),
-                ('FUEL',tank_short(p.fuel),p.fuel/TANK,RED if p.fuel < 1 else GREEN))
+                ('FUEL',f'{kilolitres(p.fuel)} L {jump_range(p.fuel):.1f} LY',p.fuel/TANK,RED if p.fuel < 1 else GREEN))
         for i,(label,value,fraction,color) in enumerate(bars):
             y = y0+74+i*34
             d.text(x0+8,y,label,GREEN)
